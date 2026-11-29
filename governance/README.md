@@ -80,6 +80,7 @@ flowchart TB
 | 03 | [03_assessment_methodology.md](file:///d:/claude_workplace/DPIA-as-Code/governance/03_assessment_methodology.md) | 整合式评估方法论、LINDDUN 矩阵、CNIL × GB/T 39335 量化打分锚点与计算逻辑 | 隐私工程师、安全架构师、审计师 |
 | 04 | [04_control_catalog.md](file:///d:/claude_workplace/DPIA-as-Code/governance/04_control_catalog.md) | 6 大控制域结构化控制库（`PC-xxx`）、威胁映射与审计验收证据清单 | 隐私/安全工程师、研发、审计师 |
 | 05 | [05_dpia_lifecycle_sop.md](file:///d:/claude_workplace/DPIA-as-Code/governance/05_dpia_lifecycle_sop.md) | 端到端全生命周期作业流程（SOP）、变更触发重评、监管申报与 3 年归档机制 | 全员（业务、研发、合规、DPO） |
+| 06 | [06_financial_sector_addendum.md](file:///d:/claude_workplace/DPIA-as-Code/governance/06_financial_sector_addendum.md) | 金融行业（商业银行与保险业）治理附则：金规〔2024〕24号、JR/T 0197 `L1–L5` 与外包/核保规则 | 金融 GRC、CCO/DPO、风控与精算科技团队 |
 | T1 | [dpia_report_template.md](file:///d:/claude_workplace/DPIA-as-Code/governance/templates/dpia_report_template.md) | 审计级综合影响评估报告模板（整合 DPIA / PIA / FRIA / 重要数据评估） | DPO、业务负责人、外部监管/审计 |
 | T2 | [ropa_template.md](file:///d:/claude_workplace/DPIA-as-Code/governance/templates/ropa_template.md) | GDPR Art. 30 & PIPL 处理活动记录（RoPA）标准台账模板 | DPO、数据治理团队 |
 | T3 | [risk_waiver_template.md](file:///d:/claude_workplace/DPIA-as-Code/governance/templates/risk_waiver_template.md) | 高风险例外与风险接受申请单（含法定红线排除声明与强制到期日） | 业务风险接受人、DPO、信息安全 |

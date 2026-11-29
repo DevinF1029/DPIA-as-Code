@@ -6,6 +6,7 @@ from datetime import date
 
 from dpia_as_code.models import (
     DataFlowModel,
+    FinancialDataLevel,
     GateDecision,
     RedLineViolation,
     RiskLevel,
@@ -85,24 +86,38 @@ def evaluate_gate(
         ids = [f"{f.finding_id}({f.residual_risk.level.value}:{f.residual_risk.score})" for f in unwaived_high_crit]
         reasons.append(f"存在 {len(unwaived_high_crit)} 项未豁免的高/极高残余风险：{', '.join(ids)}。")
 
-    # 5. High-Inherent Risk DPO Sign-Off Policy Patch (governance/01 §3.2)
+    # 5. High-Inherent Risk or Financial L5 CCO/DPO Sign-Off Policy Patch (governance/01 §3.2 & 06 §3)
     gate_cfg = bundle.linddun_matrix.risk_appetite_gate
+    has_l5_asset = any(a.financial_data_level == FinancialDataLevel.L5 for a in model.data_assets)
+    has_signoff = bool(model.metadata.dpo_signoff and model.metadata.dpo_signoff.approved)
     if (
         gate_cfg.high_inherent_requires_dpo_signoff
         and risk_summary.overall_inherent_level == RiskLevel.CRITICAL
-        and not (model.metadata.dpo_signoff and model.metadata.dpo_signoff.approved)
+        and not has_signoff
     ):
         blocked = True
         reasons.append(
             "系统固有风险达到 CRITICAL，按治理政策首次上线必须完成 DPO 人工复核签批（dpo_signoff.approved=true）。"
         )
+    elif has_l5_asset and not has_signoff:
+        blocked = True
+        reasons.append(
+            "系统涉及 JR/T 0197 L5 级极高敏金融/核保数据，首次上线必须完成首席合规官（CCO）/ DPO 审查签批（dpo_signoff.approved=true）。"
+        )
 
-    # 6. Medium residual risk -> WARN
+    # 6. Sector compliance warnings (e.g., missing JR/T 0197 financial_data_level) -> WARN
+    if threshold.sector_warnings:
+        if not blocked:
+            warned = True
+        for sw in threshold.sector_warnings:
+            reasons.append(f"[行业合规警示] {sw}")
+
+    # 7. Medium residual risk -> WARN
     if not blocked and risk_summary.overall_residual_level == RiskLevel.MEDIUM:
         warned = True
         reasons.append("残余最高风险为 MEDIUM，允许警示放行，请在 14 个工作日内闭环缓解计划。")
 
-    # 7. Active waiver note when it prevented a block
+    # 8. Active waiver note when it prevented a block
     if not blocked and waived_targets:
         warned = True
         reasons.append("存在生效中的限时风险豁免单，请在到期前完成根治整改。")

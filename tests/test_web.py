@@ -39,6 +39,7 @@ class TestWebWorkbenchAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(data["red_lines"]), 5)
         example_ids = {e["id"] for e in data["examples"]}
         self.assertIn("banking_retail_credit_ai", example_ids)
+        self.assertIn("insurance_health_underwriting", example_ids)
         self.assertIn("facial_recognition_kyc", example_ids)
         self.assertIn("static_marketing_site", example_ids)
 
@@ -70,6 +71,8 @@ class TestWebWorkbenchAPI(unittest.IsolatedAsyncioTestCase):
             "fria_human_oversight": "具备 7x24 人工复核与一键中止。",
             "important_data_impact": "重要数据境内专网闭环存储。",
             "important_data_filing_ref": "IMP-2026-009",
+            "fin_cco_review": "已完成 JR/T 0197 L4 定级与 CCO 审查。",
+            "fin_outsourcing_due_diligence": "已完成征信专线尽调与脱敏核验。",
             "remediations": payload["default_remediations"],
             "signoffs": payload["default_signoffs"],
         }

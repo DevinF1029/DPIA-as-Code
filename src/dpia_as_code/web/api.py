@@ -63,7 +63,7 @@ _LABELS: dict[str, dict[str, str]] = {
         "PIPL": "中国 个人信息保护法",
         "EU_AI_ACT": "欧盟 人工智能法案",
         "CN_DSL_NDSR": "中国 数安法/网数条例/关保",
-        "CN_FIN_NFRA": "中国 金融监管（预留）",
+        "CN_FIN_NFRA": "中国 银保数据安全新规（金规24号）",
     },
     "IndustrySector": {
         "general": "通用行业",

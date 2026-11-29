@@ -191,6 +191,7 @@ class TestJsonSchemaExport(unittest.TestCase):
             "facial_recognition_kyc.yaml",
             "static_marketing_site.yaml",
             "banking_retail_credit_ai.yaml",
+            "insurance_health_underwriting.yaml",
         ):
             raw = yaml.safe_load((ROOT / "examples" / example_name).read_text(encoding="utf-8"))
             errors = list(validator.iter_errors(raw))

@@ -18,6 +18,7 @@ from dpia_as_code.models import (
     DataStore,
     DFDElementType,
     ExternalEntity,
+    FinancialDataLevel,
     IdentifiabilityLevel,
     LawfulBasis,
     LINDDUNCategory,
@@ -59,9 +60,11 @@ def _base_severity(model: DataFlowModel, assets: list[DataAsset]) -> int:
     if not assets:
         return 1
 
-    # Level 4 (Maximum): irreversible biometric/genetic, minors <14, important/core/CIIO, high-risk AI, >=10M
+    # Level 4 (Maximum): irreversible biometric/genetic, minors <14, important/core/CIIO, JR/T 0197 L5, high-risk AI, >=10M
     if any(
-        a.is_important_or_core or any(c in _EXTREME_SEVERITY_CATEGORIES for c in a.categories)
+        a.is_important_or_core
+        or a.financial_data_level == FinancialDataLevel.L5
+        or any(c in _EXTREME_SEVERITY_CATEGORIES for c in a.categories)
         for a in assets
     ):
         return 4
@@ -73,9 +76,12 @@ def _base_severity(model: DataFlowModel, assets: list[DataAsset]) -> int:
     ):
         return 4
 
-    # Level 3 (Significant): sensitive personal data, large scale, vulnerable subjects
+    # Level 3 (Significant): sensitive personal data, JR/T 0197 L4, large scale, vulnerable subjects
     if (
-        any(a.is_sensitive_any for a in assets)
+        any(
+            a.is_sensitive_any or a.financial_data_level == FinancialDataLevel.L4
+            for a in assets
+        )
         or model.metadata.scale == ProcessingScale.LARGE
         or model.metadata.has_vulnerable_subjects
     ):

@@ -64,6 +64,8 @@ function defaultReview(systemId = 'new-system') {
     fria_human_oversight: '',
     important_data_impact: '',
     important_data_filing_ref: '',
+    fin_cco_review: '',
+    fin_outsourcing_due_diligence: '',
     remediations: [],
     signoffs: [],
   };
@@ -281,6 +283,10 @@ function workbench() {
       if (this.result?.report.threshold.important_data_assessment_required) {
         this.review.important_data_impact = '重要数据严格在境内生产专网闭环存储与处理，未向境外提供；对外接口经由金融专线与双向 mTLS 加密。';
         this.review.important_data_filing_ref = 'IMP-ASSESS-2026-001（已纳入年度重要数据风险评估报送计划）';
+      }
+      if (this.result?.report.threshold.financial_assessment_required) {
+        this.review.fin_cco_review = '已对照金规〔2024〕24号及 JR/T 0197 完成 L4/L5 金融与核保数据定级台账核验，通过国密 SM4 密评及三级等保测评，经数据安全归口部门与首席合规官（CCO）联合审查同意。';
+        this.review.fin_outsourcing_due_diligence = '已完成外部合作机构（征信/定点医院/中介渠道）事前数据安全尽职调查并签署专项安全保密协议，代理人及外部查询端全面启用动态脱敏掩码与双因素鉴权。';
       }
       if (this.review.signoffs.length >= 2) {
         this.review.signoffs[0].name = this.review.signoffs[0].name || '张明 / 零售业务部';
