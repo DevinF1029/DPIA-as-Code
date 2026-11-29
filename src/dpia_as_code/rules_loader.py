@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from dpia_as_code.models.dataflow import ControlId
 from dpia_as_code.models.enums import (
     DFDElementType,
+    IndustrySector,
     Jurisdiction,
     LINDDUNCategory,
     PETType,
@@ -189,6 +190,28 @@ class ControlCatalogPack(_StrictRuleModel):
 
 
 # ----------------------------------------------------------------------
+# 5. Optional Pluggable Sector Rule Packs (e.g., `rules/cn_financial_nfra.yaml`)
+# ----------------------------------------------------------------------
+
+
+class SectorWarningRule(_StrictRuleModel):
+    warning_id: str
+    description: str
+    condition_key: str
+    severity: Literal["warn", "info"] = "warn"
+
+
+class SectorRulePack(_StrictRuleModel):
+    schema_version: Literal["1.0"] = "1.0"
+    policy_ref: str
+    jurisdiction: Jurisdiction
+    applicable_sectors: list[IndustrySector] = Field(min_length=1)
+    auto_activate_regions: list[str] = Field(default_factory=lambda: ["CN"])
+    threshold_pack: JurisdictionThresholdPack
+    sector_warnings: list[SectorWarningRule] = Field(default_factory=list)
+
+
+# ----------------------------------------------------------------------
 # Aggregated Rule Bundle with Cross-File Integrity Checks
 # ----------------------------------------------------------------------
 
@@ -200,9 +223,15 @@ class RulePackBundle(_StrictRuleModel):
     thresholds: ThresholdsPack
     linddun_matrix: LinddunMatrixPack
     control_catalog: ControlCatalogPack
+    sector_packs: dict[Jurisdiction, SectorRulePack] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_cross_references(self) -> RulePackBundle:
+        # Merge pluggable sector threshold packs into thresholds.jurisdiction_rules
+        for jur, s_pack in self.sector_packs.items():
+            if jur not in self.thresholds.jurisdiction_rules:
+                self.thresholds.jurisdiction_rules[jur] = s_pack.threshold_pack
+
         # Ensure unique control IDs
         seen_controls: set[str] = set()
         for ctrl in self.control_catalog.controls:
@@ -217,7 +246,7 @@ class RulePackBundle(_StrictRuleModel):
                 raise ValueError(f"Duplicate red line ID in red_lines.yaml: '{rl.id.value}'")
             seen_rl.add(rl.id)
 
-        # Ensure every related_control referenced in thresholds.yaml exists in control_catalog.yaml
+        # Ensure every related_control referenced in thresholds (including sector packs) exists
         for jurisdiction, j_pack in self.thresholds.jurisdiction_rules.items():
             for criterion in j_pack.criteria:
                 missing = [cid for cid in criterion.related_controls if cid not in seen_controls]
@@ -244,8 +273,14 @@ def _load_yaml_file(path: Path) -> dict:
 
 
 def load_rule_bundle(rules_dir: str | Path | None = None) -> RulePackBundle:
-    """Load and cross-validate all 4 Policy-as-Code YAML files from `rules_dir`."""
+    """Load and cross-validate core and pluggable sector Policy-as-Code YAML files."""
     base = Path(rules_dir) if rules_dir is not None else default_rules_dir()
+    sector_packs: dict[Jurisdiction, SectorRulePack] = {}
+    fin_pack_path = base / "cn_financial_nfra.yaml"
+    if fin_pack_path.is_file():
+        fin_pack = SectorRulePack.model_validate(_load_yaml_file(fin_pack_path))
+        sector_packs[fin_pack.jurisdiction] = fin_pack
+
     return RulePackBundle(
         red_lines=RedLinesPack.model_validate(_load_yaml_file(base / "red_lines.yaml")),
         thresholds=ThresholdsPack.model_validate(_load_yaml_file(base / "thresholds.yaml")),
@@ -255,4 +290,5 @@ def load_rule_bundle(rules_dir: str | Path | None = None) -> RulePackBundle:
         control_catalog=ControlCatalogPack.model_validate(
             _load_yaml_file(base / "control_catalog.yaml")
         ),
+        sector_packs=sector_packs,
     )

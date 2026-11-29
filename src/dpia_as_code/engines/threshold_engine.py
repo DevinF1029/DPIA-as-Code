@@ -9,6 +9,7 @@ from __future__ import annotations
 from dpia_as_code.models import (
     AIRiskTier,
     DataFlowModel,
+    FinancialDataLevel,
     Jurisdiction,
     JurisdictionThresholdResult,
     LawfulBasis,
@@ -374,6 +375,72 @@ def _evaluate_threshold_condition(
             )
         return False, "", []
 
+    if condition_key == "fin_has_l4_or_l5_data":
+        hits = [
+            a.id
+            for a in model.data_assets
+            if a.financial_data_level in (FinancialDataLevel.L4, FinancialDataLevel.L5)
+        ]
+        return (
+            bool(hits),
+            f"数据资产 {hits} 定级为 JR/T 0197 高敏/极敏金融或核保数据（L4/L5），触发金规〔2024〕24号强化安全保护与合规审查。",
+            hits,
+        )
+
+    if condition_key == "fin_has_external_sensitive_sharing":
+        entities_by_id = {e.id: e for e in model.entities}
+        high_levels = {FinancialDataLevel.L3, FinancialDataLevel.L4, FinancialDataLevel.L5}
+        hits = []
+        for flow in model.flows:
+            src_ent = entities_by_id.get(flow.source)
+            dst_ent = entities_by_id.get(flow.target)
+            touches_tp = (src_ent is not None and src_ent.is_third_party) or (
+                dst_ent is not None and dst_ent.is_third_party
+            )
+            if touches_tp and any(
+                assets[aid].is_sensitive_any
+                or assets[aid].is_important_or_core
+                or assets[aid].financial_data_level in high_levels
+                for aid in flow.data
+            ):
+                hits.append(flow.id)
+        return (
+            bool(hits),
+            f"存在与外部机构（征信、合作医院、保险中介或科技外包商）交互敏感/L3+ 数据的流向：{hits}，须落实事前安全尽调与接口脱敏。",
+            hits,
+        )
+
+    if condition_key == "fin_has_automated_scoring_or_underwriting":
+        hits = [
+            p.id
+            for p in model.processes
+            if ProcessingOperation.SCORING in p.operations
+            or ProcessingOperation.AUTOMATED_DECISION_MAKING in p.operations
+        ]
+        return (
+            bool(hits),
+            f"处理节点 {hits} 涉及授信评分、智能核保或理赔自动化决策，须满足金规〔2024〕24号模型可解释性、人工复核与熔断要求。",
+            hits,
+        )
+
+    if condition_key == "fin_has_cross_border_flow":
+        high_levels = {FinancialDataLevel.L3, FinancialDataLevel.L4, FinancialDataLevel.L5}
+        hits = [
+            f.id
+            for f in model.get_cross_border_flows()
+            if any(
+                assets[aid].is_personal_data
+                or assets[aid].is_important_or_core
+                or assets[aid].financial_data_level in high_levels
+                for aid in f.data
+            )
+        ]
+        return (
+            bool(hits),
+            f"银保机构存在涉个人金融或 L3+ 数据跨境流：{hits}，须严格履行安全评估与金融监管报备。",
+            hits,
+        )
+
     return False, "", []
 
 
@@ -414,15 +481,42 @@ def _evaluate_cross_jurisdiction_conflicts(
     return conflicts
 
 
+def _evaluate_sector_warnings(
+    model: DataFlowModel,
+    bundle: RulePackBundle,
+    active_jurisdictions: set[Jurisdiction],
+) -> list[str]:
+    """Evaluate non-blocking sector compliance warnings (e.g., missing JR/T 0197 L1-L5 grading)."""
+    warnings: list[str] = []
+    for jur, s_pack in bundle.sector_packs.items():
+        if jur not in active_jurisdictions:
+            continue
+        for rule in s_pack.sector_warnings:
+            if rule.condition_key == "fin_missing_jrt0197_level":
+                ungraded = [
+                    a.id
+                    for a in model.data_assets
+                    if (a.is_sensitive_any or a.is_important_or_core)
+                    and a.financial_data_level is None
+                ]
+                if ungraded:
+                    warnings.append(
+                        f"[{rule.warning_id}] 银保/金科高敏或重要数据资产 {ungraded} 未标注 JR/T 0197 金融数据分级（L1-L5），"
+                        "请按《银行保险机构数据安全管理办法》补齐定级标签。"
+                    )
+    return warnings
+
+
 def evaluate_thresholds(model: DataFlowModel, bundle: RulePackBundle) -> ThresholdAssessment:
     """Evaluate all applicable regulatory frameworks and return `ThresholdAssessment`."""
     results: list[JurisdictionThresholdResult] = []
     any_dpia_required = False
     fria_required = False
     important_data_required = False
+    financial_required = False
 
-    # Evaluate declared jurisdictions; also auto-evaluate EU_AI_ACT if ai_system is declared,
-    # and CN_DSL_NDSR if is_ciio or important/core data or >=10M subjects is declared.
+    # Evaluate declared jurisdictions; also auto-evaluate EU_AI_ACT, CN_DSL_NDSR,
+    # and pluggable sector packs (e.g., CN_FIN_NFRA for China banking/insurance/fintech).
     jurisdictions_to_check: list[Jurisdiction] = list(model.metadata.jurisdictions)
     if (
         model.metadata.ai_system is not None
@@ -438,6 +532,15 @@ def evaluate_thresholds(model: DataFlowModel, bundle: RulePackBundle) -> Thresho
         and Jurisdiction.CN_DSL_NDSR not in jurisdictions_to_check
     ):
         jurisdictions_to_check.append(Jurisdiction.CN_DSL_NDSR)
+
+    home_root = model.metadata.home_region.split("-", maxsplit=1)[0]
+    for jur, s_pack in bundle.sector_packs.items():
+        if (
+            jur not in jurisdictions_to_check
+            and model.metadata.industry_sector in s_pack.applicable_sectors
+            and home_root in s_pack.auto_activate_regions
+        ):
+            jurisdictions_to_check.append(jur)
 
     for jurisdiction in jurisdictions_to_check:
         j_pack = bundle.thresholds.jurisdiction_rules.get(jurisdiction)
@@ -472,6 +575,9 @@ def evaluate_thresholds(model: DataFlowModel, bundle: RulePackBundle) -> Thresho
         if jurisdiction == Jurisdiction.CN_DSL_NDSR and required:
             important_data_required = True
             any_dpia_required = True
+        if jurisdiction == Jurisdiction.CN_FIN_NFRA and required:
+            financial_required = True
+            any_dpia_required = True
 
         summary = (
             f"命中 {len(triggered)} 项标准（阈值 ≥ {j_pack.dpia_trigger_min_criteria}），强制触发合规影响评估。"
@@ -488,10 +594,13 @@ def evaluate_thresholds(model: DataFlowModel, bundle: RulePackBundle) -> Thresho
         )
 
     conflicts = _evaluate_cross_jurisdiction_conflicts(model, bundle)
+    sector_warnings = _evaluate_sector_warnings(model, bundle, set(jurisdictions_to_check))
     return ThresholdAssessment(
         dpia_required=any_dpia_required,
         fria_required=fria_required,
         important_data_assessment_required=important_data_required,
+        financial_assessment_required=financial_required,
         jurisdiction_conflicts=conflicts,
+        sector_warnings=sector_warnings,
         results=results,
     )

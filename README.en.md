@@ -99,7 +99,8 @@ ruff check src tests
 | :--- | :--- | :---: | :--- |
 | [static_marketing_site.yaml](examples/static_marketing_site.yaml) | EU low-risk B2B contact form | `PASS` (Exit `0`) | [static_marketing_site_report.md](examples/sample_reports/static_marketing_site_report.md) |
 | [facial_recognition_kyc.yaml](examples/facial_recognition_kyc.yaml) | Cross-border facial recognition KYC + automated scoring (missing safeguards) | `BLOCK` (Exit `1`, hits `RL-03` / `RL-05`) | [facial_recognition_kyc_report.md](examples/sample_reports/facial_recognition_kyc_report.md) |
-| [banking_retail_credit_ai.yaml](examples/banking_retail_credit_ai.yaml) | Retail banking credit AI (CIIO + Important Data L4 + High-Risk AI + verified controls & DPO sign-off) | `WARN` (Exit `0`, triggers PIPL / DSL / FRIA) | [banking_retail_credit_report.md](examples/sample_reports/banking_retail_credit_report.md) |
+| [banking_retail_credit_ai.yaml](examples/banking_retail_credit_ai.yaml) | Retail banking credit AI (CIIO + Important Data L4 + High-Risk AI + verified controls & DPO sign-off) | `WARN` (Exit `0`, triggers PIPL / DSL / FRIA / NFRA) | [banking_retail_credit_report.md](examples/sample_reports/banking_retail_credit_report.md) |
+| [insurance_health_underwriting.yaml](examples/insurance_health_underwriting.yaml) | Life & health insurance AI underwriting & hospital direct claims (L5 medical data + broker masking + CCO sign-off) | `WARN` (Exit `0`, triggers PIPL / DSL / FRIA / NFRA) | [insurance_health_underwriting_report.md](examples/sample_reports/insurance_health_underwriting_report.md) |
 
 ---
 

@@ -33,6 +33,9 @@ class TestRulePackBundle(unittest.TestCase):
         self.assertEqual(len(j_rules[Jurisdiction.PIPL].criteria), 5)
         self.assertGreaterEqual(len(j_rules[Jurisdiction.EU_AI_ACT].criteria), 3)
         self.assertGreaterEqual(len(j_rules[Jurisdiction.CN_DSL_NDSR].criteria), 3)
+        self.assertEqual(len(j_rules[Jurisdiction.CN_FIN_NFRA].criteria), 4)
+        self.assertIn(Jurisdiction.CN_FIN_NFRA, bundle.sector_packs)
+        self.assertEqual(len(bundle.sector_packs[Jurisdiction.CN_FIN_NFRA].sector_warnings), 1)
         self.assertGreaterEqual(len(bundle.thresholds.cross_jurisdiction_conflicts), 2)
 
         # 3. LINDDUN DFD matrix covers all 4 DFD element types

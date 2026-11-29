@@ -422,6 +422,10 @@
                 <span class="text-zinc-700">重要数据 / CIIO</span>
                 <span class="badge" :class="result.report.threshold.important_data_assessment_required?'bg-slate-800 text-white':'bg-zinc-100 text-zinc-500'" x-text="result.report.threshold.important_data_assessment_required?'强制触发':'未触发'"></span>
               </div>
+              <div class="flex justify-between items-center">
+                <span class="text-zinc-700">银保数据安全新规</span>
+                <span class="badge" :class="result.report.threshold.financial_assessment_required?'bg-slate-800 text-white':'bg-zinc-100 text-zinc-500'" x-text="result.report.threshold.financial_assessment_required?'强制触发':'未触发'"></span>
+              </div>
             </div>
           </div>
         </div>
@@ -475,6 +479,11 @@
                 <div x-show="result.report.threshold.jurisdiction_conflicts.length">
                   <div class="font-semibold text-[13px] text-zinc-900 mb-2">跨法域合规冲突</div>
                   <ul class="text-[12px] space-y-1.5"><template x-for="c in result.report.threshold.jurisdiction_conflicts"><li class="rounded bg-amber-50 border border-amber-200 px-2.5 py-2 text-amber-900" x-text="c"></li></template></ul>
+                </div>
+
+                <div x-show="result.report.threshold.sector_warnings && result.report.threshold.sector_warnings.length">
+                  <div class="font-semibold text-[13px] text-zinc-900 mb-2">行业专项合规提示</div>
+                  <ul class="text-[12px] space-y-1.5"><template x-for="sw in result.report.threshold.sector_warnings"><li class="rounded bg-amber-50 border border-amber-200 px-2.5 py-2 text-amber-900" x-text="sw"></li></template></ul>
                 </div>
 
                 <div>
@@ -539,7 +548,7 @@
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">系统名称：</span><span class="font-medium text-zinc-900" x-text="spec.metadata.name"></span></div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">行业 / CIIO：</span><span x-text="label('IndustrySector', spec.metadata.industry_sector)"></span> / <span x-text="spec.metadata.is_ciio ? '是 CIIO' : '非 CIIO'"></span></div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">触发评估：</span>
-                    <span class="mono" x-text="[result.report.threshold.dpia_required ? 'DPIA/PIA' : '', result.report.threshold.fria_required ? 'FRIA' : '', result.report.threshold.important_data_assessment_required ? '重要数据评估' : ''].filter(Boolean).join(' + ') || '未触发强制评估'"></span>
+                    <span class="mono" x-text="[result.report.threshold.dpia_required ? 'DPIA/PIA' : '', result.report.threshold.fria_required ? 'FRIA' : '', result.report.threshold.important_data_assessment_required ? '重要数据评估' : '', result.report.threshold.financial_assessment_required ? '银保专项评估' : ''].filter(Boolean).join(' + ') || '未触发强制评估'"></span>
                   </div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">门禁状态：</span><span class="font-semibold" :class="gateStyle(result.report.gate.status).titleColor" x-text="gateStyle(result.report.gate.status).text"></span></div>
                 </div>
@@ -577,11 +586,11 @@
                 </div>
               </div>
 
-              <!-- 4. Conditional FRIA & Important Data Sections -->
+              <!-- 4. Conditional FRIA, Important Data & Financial Sector Sections -->
               <div class="space-y-3">
                 <div class="font-semibold text-[13px] text-zinc-900 border-l-2 border-slate-800 pl-2">4. 专项影响评估（按触发结果动态展开）</div>
-                <div x-show="!result.report.threshold.fria_required && !result.report.threshold.important_data_assessment_required" class="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-[12px] text-zinc-500">
-                  当前架构未触发 EU AI Act FRIA 或中国重要数据/CIIO 专项评估，本节自动收起。
+                <div x-show="!result.report.threshold.fria_required && !result.report.threshold.important_data_assessment_required && !result.report.threshold.financial_assessment_required" class="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-[12px] text-zinc-500">
+                  当前架构未触发 EU AI Act FRIA、中国重要数据/CIIO 或银保数据安全专项评估，本节自动收起。
                 </div>
 
                 <div x-show="result.report.threshold.fria_required" class="item border-slate-300">
@@ -595,6 +604,12 @@
                   <div class="font-semibold text-[12px] text-slate-900">4.2 重要数据 / CIIO 安全评估（DSL Art. 30 / 网数条例 Art. 31 已自动激活）</div>
                   <div><span class="lbl">国家安全、经济运行与公共利益影响分析</span><textarea class="inp" rows="2" x-model="review.important_data_impact" placeholder="分析重要/核心数据共享、委托处理或出境对国家安全与公共利益的潜在影响..."></textarea></div>
                   <div><span class="lbl">年度主管部门报送 / 出境安全评估回执编号</span><input class="inp" x-model="review.important_data_filing_ref" placeholder="填写备案编号、批复文号或年度报送排期"></div>
+                </div>
+
+                <div x-show="result.report.threshold.financial_assessment_required" class="item border-slate-300">
+                  <div class="font-semibold text-[12px] text-slate-900">4.3 银保机构数据安全专项评估（金规〔2024〕24号 & JR/T 0197 已自动激活）</div>
+                  <div><span class="lbl">数据安全归口部门与首席合规官（CCO）审查意见</span><textarea class="inp" rows="2" x-model="review.fin_cco_review" placeholder="确认 JR/T 0197 L1-L5 分级台账准确性、国密/等保合规状态及 CCO 审查结论..."></textarea></div>
+                  <div><span class="lbl">外部合作方 / 外包机构安全尽调与渠道脱敏核验</span><textarea class="inp" rows="2" x-model="review.fin_outsourcing_due_diligence" placeholder="填写外部征信、合作医院、保险中介或科技外包商的事前安全尽调、委托协议与代理人端脱敏措施..."></textarea></div>
                 </div>
               </div>
 

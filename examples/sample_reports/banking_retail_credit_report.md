@@ -1,6 +1,6 @@
 # 综合隐私、数据安全与 AI 影响评估报告（Unified DPIA / PIA / FRIA Report）
 
-> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261122-BANK-RETAIL-AI-C` ｜ **生成时间**：`2026-11-22 15:46:32 UTC`
+> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261129-BANK-RETAIL-AI-C` ｜ **生成时间**：`2026-11-29 08:36:53 UTC`
 > **法定归档提示**：本报告及支撑证据须保存至少 **3 年**（重要数据及涉监管报送项目不少于 5 年）。
 
 ---
@@ -14,11 +14,11 @@
 | **业务负责人 (BO)** | 待填写 |
 | **行业板块 / CIIO 标识** | `banking` ｜ CIIO：`是` |
 | **适用法域** | PIPL, CN_DSL_NDSR, EU_AI_ACT |
-| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`强制触发` ｜ 重要数据评估：`强制触发` |
+| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`强制触发` ｜ 重要数据评估：`强制触发` ｜ 银保金融评估：`强制触发` |
 | **DPO / 合规联络人** | `cco-privacy@example-bank.cn` |
 | **固有最高风险 → 残余最高风险** | `HIGH (12)` → `MEDIUM (6)` |
 | **CI/CD 门禁结论** | **WARN（警示放行）** (Exit Code: `0`) |
-| **建议下次复评日期** | `2027-05-21` |
+| **建议下次复评日期** | `2027-05-28` |
 
 ### 门禁决策说明
 * 残余最高风险为 MEDIUM，允许警示放行，请在 14 个工作日内闭环缓解计划。
@@ -80,6 +80,7 @@ flowchart LR
 | **PIPL** | 是 | 命中 3 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `PIPL-ART55-01` (customer_id_biometric, credit_bureau_report); `PIPL-ART55-02` (ai_underwriting_engine); `PIPL-ART55-05` (ai_underwriting_engine) |
 | **CN_DSL_NDSR** | 是 | 命中 2 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `DSL-ART30-IMP` (customer_id_biometric, credit_bureau_report); `CSL-ART37-CIIO` (metadata.is_ciio) |
 | **EU_AI_ACT** | 是 | 命中 1 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `AIA-ART06-HRAI` (metadata.ai_system) |
+| **CN_FIN_NFRA** | 是 | 命中 3 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `NFRA-2024-CLS-L4L5` (customer_id_biometric, credit_bureau_report); `NFRA-2024-OUTSOURCE` (flow_bureau_to_engine); `NFRA-2024-AI-MODEL` (ai_underwriting_engine) |
 
 ---
 
@@ -105,6 +106,10 @@ flowchart LR
 * **国家安全与公共利益影响评估**：<请补充重要/核心数据共享与出境影响分析>
 * **年度主管部门报送/出境评估回执编号**：<请填写备案或申报编号>
 
+### 5.3 银保机构数据安全专项评估（金规〔2024〕24号 & JR/T 0197）
+* **数据安全归口部门与首席合规官（CCO）审查意见**：<请确认 JR/T 0197 L1-L5 分级台账准确性、国密/等保合规状态及 CCO 审查结论>
+* **外部合作方/外包机构安全尽调与渠道脱敏核验**：<请补充外部征信、合作医院、保险中介或科技外包商的事前安全评估、委托协议与代理人/合作端脱敏措施>
+
 ---
 
 ## 六、 LINDDUN 隐私威胁建模与量化风险矩阵
@@ -122,8 +127,8 @@ flowchart LR
 
 | 整改编号 | 关联发现 ID | 对应控制编号 | 具体整改动作 | 责任人 | 目标完成日 | 验证证据链接 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :---: | :--- | :---: |
-| `REM-01` | `LIND-I-credit_intake_gateway` | `PC-DAT-01` | 针对 零售信贷进件与单独同意网关（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
-| `REM-02` | `LIND-L-ai_underwriting_engine` | `PC-DAT-01` | 针对 智能信贷审批与风控评分引擎（含人工复核）（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
+| `REM-01` | `LIND-I-credit_intake_gateway` | `PC-DAT-01` | 针对 零售信贷进件与单独同意网关（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-29` | - | `Open` |
+| `REM-02` | `LIND-L-ai_underwriting_engine` | `PC-DAT-01` | 针对 智能信贷审批与风控评分引擎（含人工复核）（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-29` | - | `Open` |
 
 ---
 

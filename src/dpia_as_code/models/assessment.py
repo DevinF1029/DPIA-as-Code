@@ -85,9 +85,17 @@ class ThresholdAssessment(BaseModel):
         default=False,
         description="Whether China DSL Art. 30 / NDSR Art. 31 important data risk assessment is required.",
     )
+    financial_assessment_required: bool = Field(
+        default=False,
+        description="Whether China NFRA banking/insurance data security assessment (Order [2024] No. 24 & JR/T 0197) is required.",
+    )
     jurisdiction_conflicts: list[str] = Field(
         default_factory=list,
         description="Cross-jurisdiction legal conflict warnings (e.g., legitimate_interests under PIPL).",
+    )
+    sector_warnings: list[str] = Field(
+        default_factory=list,
+        description="Sector-specific compliance warnings (e.g., missing JR/T 0197 L1-L5 grading).",
     )
     results: list[JurisdictionThresholdResult] = Field(default_factory=list)
 
@@ -241,6 +249,8 @@ class HumanReviewSheet(BaseModel):
     fria_human_oversight: str = ""
     important_data_impact: str = ""
     important_data_filing_ref: str = ""
+    fin_cco_review: str = ""
+    fin_outsourcing_due_diligence: str = ""
     remediations: list[RemediationItem] = Field(default_factory=list)
     signoffs: list[SignOffEntry] = Field(default_factory=list)
 

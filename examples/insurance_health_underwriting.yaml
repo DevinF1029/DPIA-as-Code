@@ -1,0 +1,231 @@
+# yaml-language-server: $schema=../schemas/dataflow.schema.json
+schema_version: "1.0"
+
+metadata:
+  system_id: insurance-health-underwriting
+  name: 人寿与健康险智能核保与医院直赔系统 (Insurance AI Health Underwriting & Claims)
+  description: >
+    商业健康险与重疾险线上投保智能核保及三甲医院直赔理算系统：涉及投保人既往病历与体检生理指标
+    （JR/T 0197 L5 极敏数据）、老年人与患者弱势群体保护、定点医院直连与保险经纪渠道脱敏协同，
+    对标金规〔2024〕24号、偿二代二期（SARMRA）操作风险要求与首席合规官（CCO）审查机制。
+  controller: 示例人寿保险股份有限公司（总公司核保理赔部）
+  dpo_contact: cco-office@example-insure.cn
+  jurisdictions:
+    - PIPL
+    - CN_DSL_NDSR
+    - CN_FIN_NFRA
+    - EU_AI_ACT
+  home_region: CN
+  data_subjects:
+    - customers
+    - elderly
+    - patients
+  estimated_subjects: 1800000
+  is_ciio: true
+  industry_sector: insurance
+  ai_system:
+    is_ai_system: true
+    risk_tier: high_risk
+    prohibited_practices: []
+    transparency_notice: true
+    model_card_ref: docs/model_cards/health_underwriting_v2.md
+  dpo_signoff:
+    approved: true
+    reviewer: 总公司法律合规部 / 首席合规官办公室
+    reviewed_at: "2026-11-25"
+    ticket: INS-CCO-2026-112
+
+data_assets:
+  - id: insured_medical_records
+    name: 被保险人既往病历、体检报告与诊断摘要
+    categories:
+      - health_medical
+    identifiability: pseudonymized
+    data_classification: important
+    financial_data_level: L5
+    description: 经单独授权调阅的电子病历摘要、慢病指标与住院理赔单据结构化特征。
+
+  - id: policy_claim_account
+    name: 保单合同与理赔结算账户信息
+    categories:
+      - basic_identity
+      - government_id
+      - financial_account
+    identifiability: directly_identifiable
+    data_classification: important
+    financial_data_level: L4
+    description: 投保人/受益人实名证件号、保单号与理赔给付银行卡账号。
+
+entities:
+  - id: policyholder
+    name: 投保人 / 被保险人（掌上保险 App）
+    role: data_subject
+    region: CN
+    trust_boundary: public_internet
+    notice_provided: true
+    opt_out_available: true
+
+  - id: partner_hospital_platform
+    name: 定点三甲医院直赔医疗协同平台
+    role: joint_controller
+    region: CN
+    trust_boundary: hospital_dedicated_network
+    dpa_signed: true
+
+  - id: broker_agent_terminal
+    name: 合作保险经纪与个险代理人展业端
+    role: processor
+    region: CN
+    trust_boundary: partner_broker_dmz
+    dpa_signed: true
+
+processes:
+  - id: policy_intake_gateway
+    name: 投保健康告知与单独授权网关
+    operations:
+      - collection
+    purposes:
+      - 采集投保健康告知、实名核验及医疗直赔查询单独授权存证
+    lawful_basis: separate_consent
+    trust_boundary: insure_dmz
+    innovative_technology: false
+
+  - id: ai_underwriting_claims_engine
+    name: 智能核保分级与直赔反欺诈理算引擎
+    operations:
+      - scoring
+      - automated_decision_making
+      - dataset_matching
+    purposes:
+      - 健康险风险加费/除外责任智能核保测算与住院直赔自动理算
+    lawful_basis: separate_consent
+    trust_boundary: insure_core_zone
+    innovative_technology: true
+    prevents_rights_or_service: true
+    human_review_available: true
+
+stores:
+  - id: health_policy_vault
+    name: 核心承保理赔与健康档案加密库（国密 SM4 + WORM）
+    technology: OceanBase
+    trust_boundary: insure_data_tier
+    data:
+      - insured_medical_records
+      - policy_claim_account
+    encrypted_at_rest: true
+    retention_days: 3650
+    access_control: RBAC_ABAC_DUAL_AUTH
+    audit_logging: true
+
+flows:
+  - id: flow_holder_to_intake
+    name: 提交投保申请与医疗调阅单独授权
+    source: policyholder
+    target: policy_intake_gateway
+    data:
+      - insured_medical_records
+      - policy_claim_account
+    protocol: HTTPS/TLS 1.3
+    encrypted_in_transit: true
+
+  - id: flow_hospital_to_engine
+    name: 医疗专线拉取授权直赔病历摘要
+    source: partner_hospital_platform
+    target: ai_underwriting_claims_engine
+    data:
+      - insured_medical_records
+    protocol: Medical_Dedicated_Line/mTLS
+    encrypted_in_transit: true
+
+  - id: flow_intake_to_engine
+    name: 触发智能核保与理算评估
+    source: policy_intake_gateway
+    target: ai_underwriting_claims_engine
+    data:
+      - insured_medical_records
+      - policy_claim_account
+    protocol: gRPC/mTLS
+    encrypted_in_transit: true
+
+  - id: flow_intake_to_broker
+    name: 同步脱敏保单进度至代理人展业端（不含病历明细）
+    source: policy_intake_gateway
+    target: broker_agent_terminal
+    data:
+      - policy_claim_account
+    protocol: HTTPS/mTLS
+    encrypted_in_transit: true
+
+  - id: flow_engine_to_vault
+    name: 归档核保结论与理赔合规凭证（满期后保存10年）
+    source: ai_underwriting_claims_engine
+    target: health_policy_vault
+    data:
+      - insured_medical_records
+      - policy_claim_account
+    protocol: JDBC/TLS 1.3
+    encrypted_in_transit: true
+
+mitigations:
+  - id: mit_insure_sm4_vault
+    control_id: PC-ENC-02
+    pet_type: encryption_at_rest
+    description: 健康档案与保单核心库采用国密 SM4 字段级加密，医疗库与身份库密钥物理隔离。
+    applies_to:
+      - health_policy_vault
+    status: verified
+    evidence: audit/insure-gm-sm4-2026.pdf
+    owner: insure-infosec
+
+  - id: mit_medical_pseudonym
+    control_id: PC-ENC-03
+    pet_type: pseudonymization
+    description: 病历诊断特征与客户真实身份去标识化分库隔离处理，核保模型仅消费假名化编码。
+    applies_to:
+      - ai_underwriting_claims_engine
+    status: verified
+    evidence: https://git.example-insure.cn/underwriting/pull/512
+    owner: actuarial-ml-platform
+
+  - id: mit_medical_minimization
+    control_id: PC-DAT-01
+    pet_type: data_minimization
+    description: 仅拉取与险种核保规则直接关联的阳性指标摘要，禁止拉取全量原始住院影像。
+    applies_to:
+      - ai_underwriting_claims_engine
+      - flow_hospital_to_engine
+    status: verified
+    evidence: https://git.example-insure.cn/underwriting/pull/538
+    owner: health-claims-product
+
+  - id: mit_broker_masking
+    control_id: PC-DAT-04
+    pet_type: data_masking
+    description: 代理人与经纪展业端强制实施身份证/卡号动态掩码及屏幕防截屏水印，离职即时回收权限。
+    applies_to:
+      - policy_intake_gateway
+      - flow_intake_to_broker
+    status: verified
+    evidence: audit/broker-dlp-masking-verify-2026.pdf
+    owner: channel-security
+
+  - id: mit_underwriter_human_review
+    control_id: PC-AI-01
+    pet_type: human_in_the_loop
+    description: 智能核保作出延期、拒保或加费结论时，强制转入资深人工核保师复核并提供客户复议通道。
+    applies_to:
+      - ai_underwriting_claims_engine
+    status: verified
+    evidence: docs/sop/human_underwriter_override_2026.md
+    owner: chief-underwriter-office
+
+  - id: mit_hospital_broker_dpa
+    control_id: PC-XBD-03
+    pet_type: dpa_contract
+    description: 定点医院与合作经纪机构均完成事前数据安全尽调（对齐 SARMRA 外包要求）并签署数据处理协议。
+    applies_to:
+      - partner_hospital_platform
+      - broker_agent_terminal
+    status: verified
+    evidence: legal/dpa-hospital-broker-2026.pdf
+    owner: legal-compliance

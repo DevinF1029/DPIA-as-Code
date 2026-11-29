@@ -68,9 +68,24 @@ class TestEndToEndExamples(unittest.TestCase):
         self.assertTrue(report.threshold.dpia_required)
         self.assertTrue(report.threshold.fria_required)
         self.assertTrue(report.threshold.important_data_assessment_required)
+        self.assertTrue(report.threshold.financial_assessment_required)
+        self.assertEqual(report.threshold.sector_warnings, [])
         self.assertEqual(report.gate.red_line_violations, [])
         self.assertEqual(report.risk_summary.overall_inherent_level, RiskLevel.HIGH)
         self.assertEqual(report.risk_summary.overall_residual_level, RiskLevel.MEDIUM)
+        self.assertEqual(report.gate.status, "warn")
+        self.assertEqual(report.gate.exit_code, 0)
+
+    def test_insurance_health_underwriting_triggers_nfra_and_warns(self) -> None:
+        model = load_dataflow(ROOT / "examples" / "insurance_health_underwriting.yaml")
+        report = assess_dataflow(model)
+
+        self.assertTrue(report.threshold.dpia_required)
+        self.assertTrue(report.threshold.fria_required)
+        self.assertTrue(report.threshold.important_data_assessment_required)
+        self.assertTrue(report.threshold.financial_assessment_required)
+        self.assertEqual(report.threshold.sector_warnings, [])
+        self.assertEqual(report.gate.red_line_violations, [])
         self.assertEqual(report.gate.status, "warn")
         self.assertEqual(report.gate.exit_code, 0)
 
@@ -159,6 +174,28 @@ class TestGovernancePolicyEdgeCases(unittest.TestCase):
         payload["data_assets"][0]["data_classification"] = "important"
         report = self._run(payload)
         self.assertTrue(report.threshold.important_data_assessment_required)
+
+    def test_financial_missing_jrt0197_level_warns_and_l5_without_signoff_blocks(self) -> None:
+        payload = copy.deepcopy(self.base_payload)
+        payload["metadata"]["home_region"] = "CN"
+        payload["metadata"]["jurisdictions"] = ["PIPL"]
+        payload["metadata"]["industry_sector"] = "insurance"
+        payload["processes"][0]["lawful_basis"] = "separate_consent"
+        payload["data_assets"][0]["categories"] = ["health_medical"]
+        # Missing financial_data_level on sensitive asset in CN insurance -> WARN (not BLOCK)
+        warn_report = self._run(payload)
+        self.assertEqual(len(warn_report.threshold.sector_warnings), 1)
+        self.assertIn("WARN-FIN-MISSING-LEVEL", warn_report.threshold.sector_warnings[0])
+        self.assertEqual(warn_report.gate.status, "warn")
+        self.assertEqual(warn_report.gate.exit_code, 0)
+
+        # Tagging as L5 without CCO/DPO sign-off -> BLOCK
+        payload["data_assets"][0]["financial_data_level"] = "L5"
+        l5_block_report = self._run(payload)
+        self.assertEqual(l5_block_report.threshold.sector_warnings, [])
+        self.assertTrue(l5_block_report.threshold.financial_assessment_required)
+        self.assertEqual(l5_block_report.gate.status, "block")
+        self.assertTrue(any("L5" in r for r in l5_block_report.gate.reasons))
 
 
 if __name__ == "__main__":
