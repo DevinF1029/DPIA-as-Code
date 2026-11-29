@@ -6,7 +6,7 @@
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.1.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[中文文档 (README.md)](README.md) | [Design Whitepaper (中文)](docs/项目设计与实现论文.md)
+[中文文档 (README.md)](README.md) | [Design Whitepaper (中文 / EN Abstract)](docs/项目设计与实现论文.md)
 
 > **Governance First, Automated by Code**
 >
