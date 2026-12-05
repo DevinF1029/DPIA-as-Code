@@ -6,7 +6,7 @@
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.1.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[English README](README.en.md) | [项目设计与实现论文](docs/项目设计与实现论文.md) | [更新日志 (CHANGELOG)](CHANGELOG.md)
+[English README](README.en.md) | [技术与工程架构 (ARCHITECTURE)](docs/ARCHITECTURE.md) | [项目设计与实现论文](docs/项目设计与实现论文.md) | [更新日志 (CHANGELOG)](CHANGELOG.md)
 
 > **Governance First, Automated by Code（治理体系为本，工程代码为用）**
 >
@@ -39,7 +39,25 @@ flowchart TB
 * **法定红线零容忍 + 限时风险豁免（Risk Waiver）**：命中 `RL-01`..`RL-05` 强制 `BLOCK` 且严禁豁免；非红线高风险可走带**硬性到期日**的 `RiskWaiver`（High ≤ 90 天 / Critical ≤ 30 天），到期后自动恢复阻断。
 * **防“纸面洗绿”的透明成熟度折减**：`planned` 控制折减系数为 `0`（不降分），仅 `implemented`（降 1 档）与附带审计证据的 `verified` 控制可实质降低残余风险；固有风险达到 `CRITICAL` 时强制要求 `dpo_signoff.approved: true`。
 * **通用数据安全 GRC 为本 + 金融银保可插拔规则包**：内置独立行业规则包 [rules/cn_financial_nfra.yaml](rules/cn_financial_nfra.yaml)（对标《银行保险机构数据安全管理办法》金规〔2024〕24号、JR/T 0197 `L1`–`L5` 五级分类与偿二代 SARMRA 外包要求），支持中国境内 `banking / insurance / fintech` 系统自动挂载、漏定级 `WARN` 提示与 `L5` 极敏数据 CCO/DPO 签批联动。
-* **面向非程序员的交互式 Web 工作台与动态 DPIA 评估表**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批（按需自动展开 FRIA 与重要数据章节），一键导出无占位符中文审计报告（Markdown / PDF）、整改台账（CSV）及标准 `dataflow.yaml`。
+* **面向非程序员的交互式 Web 工作台、加密归档与治理总览看板**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批，导出审计报告（Markdown / PDF）、整改台账（CSV）与 `dataflow.yaml`；登录后还可将评估快照以 **Fernet（AES-128-CBC + HMAC-SHA256）** 加密存入本地 SQLite（`data/dpia.db`），并在**治理总览看板**跟踪跨系统整改闭环、15 天内风险豁免到期预警及 **SHA-256 防篡改审计日志哈希链**。
+
+### 工程与技术架构概览
+
+本项目在工程实现上采用 **“无状态核心引擎 + 有状态治理工作台”** 的模块化单体架构，详见完整技术文档 [技术与工程架构设计 (ARCHITECTURE.md)](docs/ARCHITECTURE.md)：
+
+```mermaid
+flowchart LR
+    CLI["dpia CLI / CI Gate"] --> CORE["无状态核心引擎 (models -> rules_loader -> engines -> reporter)"]
+    SPA["零构建 Web 前端 (Alpine.js + Mermaid)"] --> API["FastAPI 应用工厂 (web/api.py)"]
+    API --> CORE
+    API --> AUTH["认证与防篡改审计链 (scrypt + HMAC Token + SHA-256 Chain)"]
+    API --> STORE["SQLite 混合仓储 (sqlite_repo.py + Fernet 字段加密)"]
+    CONF["配置与路径中心 (paths.py + config.py / DPIA_*)"] --> CLI
+    CONF --> API
+```
+
+* **无状态与有状态解耦**：`assess_dataflow()` 纯内存确定性执行，CI/CD 门禁零外部依赖；只有使用登录、归档、整改追踪与治理看板时才读写本地数据库与加密原语。
+* **双重密码学防线**：`security/crypto.py`（Fernet 静态字段加密与规范 SHA-256 摘要）+ `security/auth.py`（`scrypt` 口令散列、HMAC-SHA256 无状态会话与 SHA-256 哈希链审计轨迹）。
 
 ### 界面预览与门禁效果
 
@@ -80,7 +98,7 @@ dpia serve --port 8000
 
 ```bash
 # 1. 安装基础与 Web 依赖
-pip install pydantic PyYAML jsonschema Jinja2 click fastapi uvicorn
+pip install pydantic PyYAML jsonschema Jinja2 click fastapi uvicorn cryptography
 
 # 2. 直接通过 Uvicorn 启动（Windows PowerShell / macOS / Linux 通用）
 python -m uvicorn --app-dir src dpia_as_code.web.api:app --host 127.0.0.1 --port 8000
@@ -88,7 +106,29 @@ python -m uvicorn --app-dir src dpia_as_code.web.api:app --host 127.0.0.1 --port
 
 启动成功后，在浏览器访问：**`http://127.0.0.1:8000`**。按 `Ctrl + C` 即可停止服务。
 
-> **局域网共享提示**：如需同网段同事访问，可将 `--host` 参数改为 `0.0.0.0`（例如 `--host 0.0.0.0 --port 8000`）。
+> **局域网共享提示**：如需同网段同事访问，可将 `--host` 参数改为 `0.0.0.0`（例如 `dpia serve --host 0.0.0.0 --port 8000`）。
+
+### 登录存档与治理总览看板
+
+* 无需登录即可在 **评估工作台** 试算风险、模拟控制变化、导入/导出 `dataflow.yaml` 及打印 PDF。
+* 若需**保存加密评估存档**、更新跨系统**待闭环整改台账**或切换至 **治理总览看板**，点击右上角 **登录存档**，可使用首次启动自动初始化的本地演示账号（也支持页面内一键填充）：
+  * `dpo / dpo123`（数据保护官 / 首席合规官）
+  * `reporter / reporter123`（业务/研发填报人）
+* 所有存档均加密保存在本地 `data/dpia.db` 中（已被 `.gitignore` 忽略），首次未配置环境变量密钥时会自动生成并持久化至 `data/.local_secrets.json`。
+
+### 环境变量与端口配置
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `DPIA_HOST` | `127.0.0.1` | Web 服务监听地址（CLI `--host` 优先） |
+| `DPIA_PORT` | `8000` | Web 服务监听端口（CLI `--port` 优先） |
+| `DPIA_DATA_DIR` | `data/` | 本地 SQLite 数据库与本地密钥文件目录 |
+| `DPIA_DB_PATH` | `data/dpia.db` | SQLite 数据库文件完整路径 |
+| `DPIA_RULES_DIR` | `rules/` | Policy-as-Code YAML 规则包目录 |
+| `DPIA_EXAMPLES_DIR` | `examples/` | 示例架构声明文件目录 |
+| `DPIA_ENCRYPTION_KEY` | 自动生成并存至 `.local_secrets.json` | 32 字节 URL-safe Base64 Fernet 字段加密密钥 |
+| `DPIA_AUTH_SECRET` | 自动生成并存至 `.local_secrets.json` | HMAC-SHA256 会话签名密钥 |
+| `DPIA_TOKEN_TTL_HOURS` | `24` | 登录会话令牌与 Cookie 有效时长（小时） |
 
 ---
 
@@ -175,6 +215,7 @@ DPIA-as-Code/
 ├── README.en.md                            # English README
 ├── docs/
 │   ├── images/                             # Social Preview 封面与 Web 工作台截图
+│   ├── ARCHITECTURE.md                     # 技术与工程架构设计说明书（分层/加密/存储/API）
 │   └── 项目设计与实现论文.md                 # 完整的项目设计、方法论与实现说明论文（白皮书）
 ├── governance/                             # 第 1 层：人可读治理体系与审计模板
 │   ├── README.md                           # 治理体系总览与四层架构说明
@@ -205,6 +246,8 @@ DPIA-as-Code/
 ├── src/
 │   └── dpia_as_code/                       # 第 4 层：Python 核心引擎、CLI 与 Web 工作台
 │       ├── __init__.py
+│       ├── paths.py                        # 统一资源路径解析（源码/Env覆盖/PyInstaller打包）
+│       ├── config.py                       # `AppConfig` 环境配置中心与本地密钥引导
 │       ├── loader.py                       # YAML 加载、Pydantic 校验与 JSON Schema 导出
 │       ├── rules_loader.py                 # rules/*.yaml 强类型加载与跨文件完整性校验
 │       ├── schema_export.py                # Schema 导出脚本
@@ -222,18 +265,28 @@ DPIA-as-Code/
 │       │   ├── linddun_scorer.py           # LINDDUN 威胁映射与 CNIL × GB/T 39335 透明折减打分
 │       │   ├── gate.py                     # CI/CD 门禁决策与 Waiver 到期核验引擎
 │       │   └── pipeline.py                 # 端到端评估编排入口 `assess_dataflow()`
+│       ├── security/
+│       │   ├── __init__.py
+│       │   ├── crypto.py                   # Fernet 应用层静态加密与 Canonical SHA-256 摘要
+│       │   └── auth.py                     # scrypt 口令散列、HMAC-SHA256 Token 与防篡改审计链
+│       ├── storage/
+│       │   ├── __init__.py
+│       │   └── sqlite_repo.py              # SQLite 混合仓储、整改台账、审计链验真与看板聚合
 │       └── web/
 │           ├── __init__.py
-│           ├── api.py                      # FastAPI REST API 与中文化元数据接口
+│           ├── api.py                      # FastAPI 应用工厂、REST API 与鉴权/存档接口
 │           └── static/
-│               ├── index.html              # 零构建交互式单页合规评估工作台
-│               └── app.js                  # Alpine.js 状态管理、实时重算与 PDF 导出逻辑
-├── tests/                                  # 全链路单元测试（37 项用例）
+│               ├── index.html              # 零构建交互式单页工作台与治理总览看板
+│               └── app.js                  # Alpine.js 状态管理、登录弹窗、存档回溯与看板逻辑
+├── tests/                                  # 全链路单元测试（54 项用例）
 │   ├── test_models.py                      # 数据模型、Waiver 策略与 JSON Schema 校验测试
 │   ├── test_rules.py                       # Policy-as-Code 规则包加载与跨引用完整性测试
 │   ├── test_engines.py                     # 引擎端到端与边界场景测试
 │   ├── test_cli.py                         # CLI 命令与中文报告输出测试
-│   └── test_web.py                         # FastAPI 工作台接口与 422 校验测试
+│   ├── test_config.py                      # 配置中心、环境变量覆盖与本地密钥测试
+│   ├── test_security.py                    # Fernet 加密、scrypt 口令、HMAC 令牌与审计链测试
+│   ├── test_storage.py                     # SQLite 加密落盘、整改台账与审计篡改检测测试
+│   └── test_web.py                         # FastAPI 评估、鉴权、存档与看板端到端测试
 └── topic/                                  # 项目立项背景与阶段工作日志
     ├── 主题.txt                            # 初始项目立项构想
     └── 工作日志.md                         # 各阶段研发进展与架构决策记录

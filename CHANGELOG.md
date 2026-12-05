@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Unified Runtime Config & Path Resolution**: Added `src/dpia_as_code/paths.py` (`get_repo_root`, `get_rules_dir`, `get_examples_dir`, `get_data_dir`, `get_web_static_dir`) and `src/dpia_as_code/config.py` (`AppConfig`, `load_config`) supporting `DPIA_*` environment overrides (`DPIA_HOST`, `DPIA_PORT`, `DPIA_DB_PATH`, `DPIA_ENCRYPTION_KEY`, `DPIA_AUTH_SECRET`, `DPIA_TOKEN_TTL_HOURS`) and git-ignored local dev secret bootstrapping (`data/.local_secrets.json`).
+- **Dual Security Modules (`src/dpia_as_code/security/`)**:
+  - `crypto.py`: Application-layer authenticated encryption at rest (`FieldCipher` backed by `cryptography.fernet.Fernet`) and canonical JSON SHA-256 provenance digests (`sha256_json`).
+  - `auth.py`: Salted `hashlib.scrypt` password hashing, stateless HMAC-SHA256 signed session tokens, and append-only SHA-256 hash-chain computation (`compute_audit_hash`).
+- **Encrypted SQLite Persistence & Governance Repository (`src/dpia_as_code/storage/sqlite_repo.py`)**:
+  - Added 4-table schema (`users`, `assessments`, `remediations`, `audit_logs`) separating indexed query columns from Fernet-encrypted specification/review/report/Markdown blobs.
+  - Added full-chain tamper detection (`verify_audit_chain()`) and enterprise aggregation (`get_dashboard_summary()`).
+- **Web Auth, Archive & Governance Dashboard (`src/dpia_as_code/web/`)**:
+  - Added `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/assessments*`, `/api/remediations/{id}`, and `/api/dashboard` (`HttpOnly` cookie + `Bearer` token support).
+  - Updated SPA (`index.html`, `app.js`) with Login Modal, encrypted snapshot archiving (`保存评估存档`), archive reload, remediation status updates, expiring waiver alerts, and audit hash-chain status display.
+- **Technical Architecture Documentation & Expanded Test Suite**:
+  - Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) detailing engineering topology, security primitives, SQLite schema, API contracts, and production evolution paths.
+  - Expanded test coverage to **54 automated tests** (`tests/test_config.py`, `tests/test_security.py`, `tests/test_storage.py`, `tests/test_web.py`).
+
+---
+
 ## [0.1.0] - 2026-11-22
 
 ### Added

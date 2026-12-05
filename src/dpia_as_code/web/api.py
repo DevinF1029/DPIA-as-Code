@@ -12,13 +12,15 @@ from datetime import date
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ValidationError
 
+from dpia_as_code import __version__
+from dpia_as_code.config import AppConfig, load_config
 from dpia_as_code.engines import assess_dataflow
 from dpia_as_code.models import (
     AIRiskTier,
@@ -41,6 +43,7 @@ from dpia_as_code.models import (
     RiskLevel,
     TransferMechanism,
 )
+from dpia_as_code.paths import get_examples_dir, get_web_static_dir
 from dpia_as_code.reporter import (
     build_default_remediations,
     build_default_signoffs,
@@ -48,10 +51,18 @@ from dpia_as_code.reporter import (
     render_pr_comment,
 )
 from dpia_as_code.rules_loader import RulePackBundle, load_rule_bundle
+from dpia_as_code.security import (
+    AuthTokenError,
+    TokenPayload,
+    issue_token,
+    sha256_json,
+    verify_token,
+)
+from dpia_as_code.storage import SqliteRepository
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-REPO_ROOT = Path(__file__).resolve().parents[3]
-EXAMPLES_DIR = REPO_ROOT / "examples"
+STATIC_DIR = get_web_static_dir()
+EXAMPLES_DIR = get_examples_dir()
+_SESSION_COOKIE = "dpia_session"
 
 # ----------------------------------------------------------------------
 # Chinese display labels for non-programmer friendly dropdowns
@@ -282,14 +293,24 @@ class YamlRequest(BaseModel):
     yaml_text: str
 
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class RemediationUpdateRequest(BaseModel):
+    status: Literal["Open", "In Progress", "Closed"]
+    evidence: str | None = None
+
+
 # ----------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------
 
 
-@lru_cache(maxsize=1)
-def _bundle() -> RulePackBundle:
-    return load_rule_bundle()
+@lru_cache(maxsize=4)
+def _bundle_for(rules_dir: Path) -> RulePackBundle:
+    return load_rule_bundle(rules_dir)
 
 
 def _format_errors(exc: ValidationError) -> list[str]:
@@ -315,11 +336,11 @@ def _spec_to_ui_json(model: DataFlowModel) -> dict[str, Any]:
     return model.model_dump(mode="json", exclude_none=True)
 
 
-def _list_examples() -> list[dict[str, str]]:
+def _list_examples(examples_dir: Path = EXAMPLES_DIR) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
-    if not EXAMPLES_DIR.is_dir():
+    if not examples_dir.is_dir():
         return items
-    for path in sorted(EXAMPLES_DIR.glob("*.yaml")):
+    for path in sorted(examples_dir.glob("*.yaml")):
         try:
             payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             title = payload.get("metadata", {}).get("name", path.stem)
@@ -334,12 +355,41 @@ def _list_examples() -> list[dict[str, str]]:
 # ----------------------------------------------------------------------
 
 
-def create_app() -> FastAPI:
+def create_app(config: AppConfig | None = None) -> FastAPI:
+    cfg = config or load_config()
+    static_dir = get_web_static_dir()
+    examples_dir = cfg.examples_dir
+    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+
     app = FastAPI(
         title="DPIA-as-Code Governance Workbench",
         description="可视化隐私、数据安全与 AI 合规影响评估工作台 API",
-        version="0.2.0",
+        version=__version__,
     )
+    app.state.config = cfg
+    app.state.repo = repo
+
+    def _current_user(request: Request) -> TokenPayload | None:
+        token = request.cookies.get(_SESSION_COOKIE)
+        if not token:
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header.startswith("Bearer "):
+                token = auth_header.removeprefix("Bearer ").strip()
+        if not token:
+            return None
+        try:
+            return verify_token(token, secret=cfg.auth_secret)
+        except AuthTokenError:
+            return None
+
+    def _require_user(request: Request) -> TokenPayload:
+        user = _current_user(request)
+        if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail={"message": "请先登录后再访问评估档案与治理看板"},
+            )
+        return user
 
     @app.exception_handler(HTTPException)
     async def _http_exc_handler(_request, exc: HTTPException) -> JSONResponse:
@@ -348,12 +398,12 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def index() -> HTMLResponse:
-        return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse((static_dir / "index.html").read_text(encoding="utf-8"))
 
     @app.get("/static/{filename}", include_in_schema=False)
     async def static_asset(filename: str) -> Response:
-        path = (STATIC_DIR / filename).resolve()
-        if not path.is_file() or path.parent != STATIC_DIR.resolve():
+        path = (static_dir / filename).resolve()
+        if not path.is_file() or path.parent != static_dir.resolve():
             raise HTTPException(status_code=404, detail={"message": f"静态资源 '{filename}' 不存在"})
         media = "application/javascript; charset=utf-8" if filename.endswith(".js") else "text/css; charset=utf-8"
         return Response(content=path.read_bytes(), media_type=media)
@@ -361,6 +411,7 @@ def create_app() -> FastAPI:
     @app.get("/api/meta")
     async def meta() -> dict[str, Any]:
         """Enum options (with Chinese labels), control catalog, and example list."""
+        bundle = _bundle_for(cfg.rules_dir)
         enums = {
             name: [
                 {"value": item.value, "label": _LABELS.get(name, {}).get(item.value, item.value)}
@@ -380,23 +431,23 @@ def create_app() -> FastAPI:
                 "regulations": list(c.regulations),
                 "audit_evidence": c.audit_evidence,
             }
-            for c in _bundle().control_catalog.controls
+            for c in bundle.control_catalog.controls
         ]
         red_lines = [
             {"id": r.id.value, "title": r.title, "legal_references": r.legal_references}
-            for r in _bundle().red_lines.red_lines
+            for r in bundle.red_lines.red_lines
         ]
         return {
             "enums": enums,
             "controls": controls,
             "red_lines": red_lines,
-            "examples": _list_examples(),
+            "examples": _list_examples(examples_dir),
         }
 
     @app.get("/api/examples/{example_id}")
     async def get_example(example_id: str) -> dict[str, Any]:
-        path = EXAMPLES_DIR / f"{example_id}.yaml"
-        if not path.is_file() or path.resolve().parent != EXAMPLES_DIR.resolve():
+        path = examples_dir / f"{example_id}.yaml"
+        if not path.is_file() or path.resolve().parent != examples_dir.resolve():
             raise HTTPException(status_code=404, detail={"message": f"示例 '{example_id}' 不存在"})
         payload = yaml.safe_load(path.read_text(encoding="utf-8"))
         return {"spec": _spec_to_ui_json(_validate_spec(payload))}
@@ -419,7 +470,7 @@ def create_app() -> FastAPI:
     @app.post("/api/assess")
     async def assess(req: SpecRequest) -> dict[str, Any]:
         model = _validate_spec(req.spec)
-        report = assess_dataflow(model, rule_bundle=_bundle(), as_of=req.as_of)
+        report = assess_dataflow(model, rule_bundle=_bundle_for(cfg.rules_dir), as_of=req.as_of)
         return {
             "report": report.model_dump(mode="json"),
             "markdown": render_markdown_report(model, report, review=req.review),
@@ -442,6 +493,120 @@ def create_app() -> FastAPI:
             "# Generated by DPIA-as-Code Governance Workbench\n"
         )
         return {"yaml_text": header + body, "filename": f"{model.metadata.system_id}.dataflow.yaml"}
+
+    # ------------------------------------------------------------------
+    # Authentication, Persistence & Governance Dashboard Endpoints
+    # ------------------------------------------------------------------
+
+    @app.post("/api/auth/login")
+    async def auth_login(req: LoginRequest) -> JSONResponse:
+        user = repo.authenticate_user(req.username.strip(), req.password)
+        if user is None:
+            raise HTTPException(status_code=401, detail={"message": "用户名或密码错误"})
+        token = issue_token(
+            username=user.username,
+            role=user.role,
+            display_name=user.display_name,
+            secret=cfg.auth_secret,
+            ttl_hours=cfg.token_ttl_hours,
+        )
+        resp = JSONResponse(content={"user": user.model_dump()})
+        resp.set_cookie(
+            key=_SESSION_COOKIE,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            path="/",
+            max_age=cfg.token_ttl_hours * 3600,
+        )
+        return resp
+
+    @app.post("/api/auth/logout")
+    async def auth_logout() -> JSONResponse:
+        resp = JSONResponse(content={"ok": True})
+        resp.delete_cookie(key=_SESSION_COOKIE, path="/")
+        return resp
+
+    @app.get("/api/auth/me")
+    async def auth_me(request: Request) -> dict[str, Any]:
+        user = _current_user(request)
+        if user is None:
+            return {"authenticated": False, "user": None}
+        return {
+            "authenticated": True,
+            "user": {
+                "username": user.username,
+                "role": user.role,
+                "display_name": user.display_name,
+            },
+        }
+
+    @app.post("/api/assessments", status_code=201)
+    async def create_assessment(req: SpecRequest, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        model = _validate_spec(req.spec)
+        bundle = _bundle_for(cfg.rules_dir)
+        report = assess_dataflow(model, rule_bundle=bundle, as_of=req.as_of)
+        markdown = render_markdown_report(model, report, review=req.review)
+        rules_sha = sha256_json(bundle.model_dump(mode="json"))
+        record_id = repo.save_assessment(
+            model=model,
+            report=report,
+            review=req.review,
+            markdown=markdown,
+            actor=user.username,
+            rules_sha256=rules_sha,
+        )
+        return {
+            "id": record_id,
+            "gate_status": report.gate.status,
+            "rules_sha256": rules_sha,
+        }
+
+    @app.get("/api/assessments")
+    async def list_assessments(
+        request: Request,
+        limit: int = 50,
+        system_id: str | None = None,
+    ) -> dict[str, Any]:
+        _require_user(request)
+        items = repo.list_assessments(limit=max(1, min(200, limit)), system_id=system_id)
+        return {"items": [item.model_dump(mode="json") for item in items]}
+
+    @app.get("/api/assessments/{assessment_id}")
+    async def get_assessment(assessment_id: str, request: Request) -> dict[str, Any]:
+        _require_user(request)
+        detail = repo.get_assessment(assessment_id)
+        if detail is None:
+            raise HTTPException(
+                status_code=404, detail={"message": f"评估档案 '{assessment_id}' 不存在"}
+            )
+        return {"assessment": detail.model_dump(mode="json")}
+
+    @app.patch("/api/remediations/{remediation_id}")
+    async def update_remediation(
+        remediation_id: int,
+        req: RemediationUpdateRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        user = _require_user(request)
+        updated = repo.update_remediation_status(
+            remediation_db_id=remediation_id,
+            status=req.status,
+            actor=user.username,
+            evidence=req.evidence,
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=404, detail={"message": f"整改记录 #{remediation_id} 不存在"}
+            )
+        return {"remediation": updated.model_dump(mode="json")}
+
+    @app.get("/api/dashboard")
+    async def get_dashboard(request: Request, as_of: date | None = None) -> dict[str, Any]:
+        _require_user(request)
+        summary = repo.get_dashboard_summary(as_of=as_of)
+        return summary.model_dump(mode="json")
 
     return app
 

@@ -6,7 +6,7 @@
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.1.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[中文文档 (README.md)](README.md) | [Design Whitepaper (中文 / EN Abstract)](docs/项目设计与实现论文.md)
+[中文文档 (README.md)](README.md) | [Technical Architecture (中文)](docs/ARCHITECTURE.md) | [Design Whitepaper (中文 / EN Abstract)](docs/项目设计与实现论文.md)
 
 > **Governance First, Automated by Code**
 >
@@ -47,7 +47,11 @@ In privacy and AI governance, legal teams maintain static policies in wikis whil
 - **Assess Once, Comply Many**: Covers **GDPR** (WP29 9 criteria + Art. 30 RoPA), **EU AI Act** (Art. 5 prohibited practices + Art. 27 FRIA), and **China Cybersecurity / Data Security / PIPL / NDSR** (including CIIO & Important Data triggers), with cross-jurisdiction conflict detection (e.g., blocking GDPR `legitimate_interests` under China PIPL).
 - **Zero-Tolerance Red Lines + Time-Bounded Risk Waivers**: `RL-01`..`RL-05` always `BLOCK` and cannot be waived. Non-red-line high risks can use a hard-expiring `RiskWaiver` (High ≤ 90 days / Critical ≤ 30 days) that automatically re-blocks upon expiration.
 - **Anti-Greenwashing Maturity Reduction**: `planned` controls receive `0` risk reduction; only `implemented` (-1 tier) and `verified` (with audit evidence) reduce residual risk. `CRITICAL` inherent risk requires `dpo_signoff.approved: true`.
-- **No-Code Web Workbench & Dynamic DPIA Sheet**: DPOs and business owners can model systems step-by-step, run What-if control simulations, complete substantive reviews & sign-offs in the dynamic DPIA sheet, and export audit reports (Markdown / PDF), remediation CSVs, or `dataflow.yaml`.
+- **No-Code Web Workbench, Encrypted Persistence & Governance Dashboard**: DPOs and business owners can model systems step-by-step, run What-if control simulations, complete substantive reviews & sign-offs in the dynamic DPIA sheet, and export audit reports (Markdown / PDF), remediation CSVs, or `dataflow.yaml`. Authenticated users (`dpo / dpo123`, `reporter / reporter123`) can archive Fernet-encrypted snapshots into SQLite (`data/dpia.db`), track cross-system remediations, monitor expiring waivers, and verify the SHA-256 tamper-evident audit hash chain in the **Governance Dashboard**.
+
+### Engineering & Technical Architecture
+
+DPIA-as-Code separates its **stateless deterministic evaluation core** (for millisecond-fast CI/CD gates and `dpia assess`) from its **stateful encrypted governance shell** (FastAPI + SQLite + dual cryptography). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full technical design, ER diagrams, cryptographic specs, and runtime environment variables (`DPIA_HOST`, `DPIA_PORT`, `DPIA_DB_PATH`, `DPIA_ENCRYPTION_KEY`, `DPIA_AUTH_SECRET`, `DPIA_TOKEN_TTL_HOURS`, etc.).
 
 ---
 

@@ -13,3 +13,7 @@ venv/
 # Generated assessment artifacts
 artifacts/
 *.local.md
+
+# Local persistence & auto-generated dev secrets
+data/
+.env
