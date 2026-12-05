@@ -26,6 +26,7 @@ from dpia_as_code.models.enums import (
     ProcessingOperation,
     RedLineId,
 )
+from dpia_as_code.paths import get_rules_dir
 
 
 class _StrictRuleModel(BaseModel):
@@ -260,7 +261,7 @@ class RulePackBundle(_StrictRuleModel):
 
 def default_rules_dir() -> Path:
     """Resolve the repository's default `rules/` directory."""
-    return Path(__file__).resolve().parents[2] / "rules"
+    return get_rules_dir()
 
 
 def _load_yaml_file(path: Path) -> dict:

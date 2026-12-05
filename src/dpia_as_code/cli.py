@@ -8,6 +8,7 @@ from pathlib import Path
 
 import click
 
+from dpia_as_code.config import load_config
 from dpia_as_code.engines import assess_dataflow
 from dpia_as_code.loader import DataFlowValidationError, load_dataflow
 from dpia_as_code.reporter import (
@@ -122,10 +123,19 @@ def assess(
 
 
 @main.command()
-@click.option("--host", default="127.0.0.1", show_default=True, help="Bind host address.")
-@click.option("--port", default=8000, type=int, show_default=True, help="Bind port number.")
+@click.option(
+    "--host",
+    default=None,
+    help="Bind host address (defaults to DPIA_HOST or 127.0.0.1).",
+)
+@click.option(
+    "--port",
+    default=None,
+    type=int,
+    help="Bind port number (defaults to DPIA_PORT or 8000).",
+)
 @click.option("--reload", "reload_server", is_flag=True, default=False, help="Enable auto-reload.")
-def serve(host: str, port: int, reload_server: bool) -> None:
+def serve(host: str | None, port: int | None, reload_server: bool) -> None:
     """Launch the interactive DPIA-as-Code Governance Workbench web UI."""
     try:
         import uvicorn
@@ -137,11 +147,15 @@ def serve(host: str, port: int, reload_server: bool) -> None:
         )
         raise SystemExit(2) from exc
 
-    click.echo(f"Starting DPIA-as-Code Governance Workbench at http://{host}:{port}")
+    cfg = load_config()
+    bind_host = host or cfg.host
+    bind_port = port if port is not None else cfg.port
+
+    click.echo(f"Starting DPIA-as-Code Governance Workbench at http://{bind_host}:{bind_port}")
     uvicorn.run(
         "dpia_as_code.web.api:app",
-        host=host,
-        port=port,
+        host=bind_host,
+        port=bind_port,
         reload=reload_server,
     )
 

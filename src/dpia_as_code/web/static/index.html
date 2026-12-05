@@ -55,27 +55,51 @@
   <!-- ============ Top Bar ============ -->
   <header class="bg-white border-b border-zinc-200 sticky top-0 z-20">
     <div class="max-w-[1760px] mx-auto px-5 py-2.5 flex flex-wrap items-center gap-2.5">
-      <div class="mr-auto flex items-baseline gap-3">
-        <span class="font-semibold text-[16px] tracking-tight text-zinc-950">DPIA-as-Code</span>
-        <span class="text-[12px] text-zinc-500 hidden sm:inline">隐私、数据安全与 AI 合规影响评估工作台</span>
+      <div class="mr-auto flex items-center gap-4">
+        <div class="flex items-baseline gap-2.5">
+          <span class="font-semibold text-[16px] tracking-tight text-zinc-950">DPIA-as-Code</span>
+          <span class="text-[12px] text-zinc-500 hidden lg:inline">隐私、数据安全与 AI 合规影响评估工作台</span>
+        </div>
+        <div class="flex rounded border border-zinc-300 overflow-hidden text-[12px]">
+          <button class="px-3 py-1 font-medium transition-colors" :class="viewMode==='workbench'?'bg-slate-900 text-white':'bg-white text-zinc-700 hover:bg-zinc-50'" @click="viewMode='workbench'">评估工作台</button>
+          <button class="px-3 py-1 font-medium transition-colors border-l border-zinc-300" :class="viewMode==='dashboard'?'bg-slate-900 text-white':'bg-white text-zinc-700 hover:bg-zinc-50'" @click="openDashboard()">治理总览看板</button>
+        </div>
       </div>
 
-      <select class="rounded border border-zinc-300 bg-white text-[13px] px-2.5 py-1.5 text-zinc-800 max-w-[260px]" x-model="selectedExample" @change="loadExample(selectedExample)">
-        <option value="">载入内置示例模板...</option>
-        <template x-for="ex in meta.examples" :key="ex.id">
-          <option :value="ex.id" x-text="ex.title"></option>
-        </template>
-      </select>
+      <template x-if="viewMode==='workbench'">
+        <div class="flex flex-wrap items-center gap-2">
+          <select class="rounded border border-zinc-300 bg-white text-[13px] px-2.5 py-1.5 text-zinc-800 max-w-[240px]" x-model="selectedExample" @change="loadExample(selectedExample)">
+            <option value="">载入内置示例模板...</option>
+            <template x-for="ex in meta.examples" :key="ex.id">
+              <option :value="ex.id" x-text="ex.title"></option>
+            </template>
+          </select>
 
-      <button class="btn btn-outline" @click="newBlank()">新建</button>
-      <label class="btn btn-outline">导入 YAML<input type="file" accept=".yaml,.yml" class="hidden" @change="importYaml($event)"></label>
-      <button class="btn btn-outline" @click="exportYaml()">导出 YAML</button>
-      <button class="btn btn-outline" @click="exportMarkdown()" :disabled="!result">下载 Markdown</button>
-      <button class="btn btn-dark" @click="printReport()" :disabled="!result">打印 / 导出 PDF</button>
+          <button class="btn btn-outline" @click="newBlank()">新建</button>
+          <label class="btn btn-outline">导入 YAML<input type="file" accept=".yaml,.yml" class="hidden" @change="importYaml($event)"></label>
+          <button class="btn btn-outline" @click="exportYaml()">导出 YAML</button>
+          <button class="btn btn-outline" @click="exportMarkdown()" :disabled="!result">下载 Markdown</button>
+          <button class="btn btn-outline" @click="printReport()" :disabled="!result">打印 / PDF</button>
+          <button class="btn btn-dark" @click="saveAssessment()" :disabled="!result || saving" x-text="saving ? '存档中...' : '保存评估存档'"></button>
+        </div>
+      </template>
+
+      <div class="flex items-center gap-2 pl-2 border-l border-zinc-200">
+        <template x-if="!user">
+          <button class="btn btn-outline" @click="loginModal=true">登录存档</button>
+        </template>
+        <template x-if="user">
+          <div class="flex items-center gap-2 text-[12px]">
+            <span class="badge bg-zinc-100 text-zinc-700 border border-zinc-200" x-text="user.role==='dpo' ? 'DPO/CCO' : '填报人'"></span>
+            <span class="font-medium text-zinc-800" x-text="user.display_name"></span>
+            <button class="text-zinc-500 hover:text-zinc-900 underline text-[12px]" @click="logout()">退出</button>
+          </div>
+        </template>
+      </div>
     </div>
   </header>
 
-  <main class="max-w-[1760px] mx-auto p-4 grid grid-cols-1 xl:grid-cols-12 gap-4">
+  <main x-show="viewMode==='workbench'" class="max-w-[1760px] mx-auto p-4 grid grid-cols-1 xl:grid-cols-12 gap-4">
 
     <!-- ============ LEFT: Structured Form ============ -->
     <section class="xl:col-span-5 panel flex flex-col max-h-[calc(100vh-84px)]">
@@ -749,6 +773,184 @@
       </div>
     </section>
   </main>
+
+  <!-- ============ GOVERNANCE DASHBOARD ============ -->
+  <section x-show="viewMode==='dashboard'" class="max-w-[1760px] mx-auto p-4 space-y-4">
+    <template x-if="!user">
+      <div class="panel p-8 text-center space-y-3">
+        <div class="text-[15px] font-semibold text-zinc-900">请先登录以查看持久化档案与企业治理看板</div>
+        <div class="text-[12px] text-zinc-500">所有归档评估快照均经应用层静态加密存储于本地 SQLite（data/dpia.db），并由防篡改哈希链守护。</div>
+        <div><button class="btn btn-dark" @click="loginModal=true">立即登录</button></div>
+      </div>
+    </template>
+
+    <template x-if="user && dashboard">
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h1 class="text-[16px] font-semibold text-zinc-950">企业数据安全与隐私治理总览看板</h1>
+            <p class="text-[12px] text-zinc-500">汇总已加密归档的 DPIA / PIA / FRIA / 银保评估记录、跨系统整改台账与审计日志防篡改链。</p>
+          </div>
+          <button class="btn btn-outline" @click="loadDashboard()" :disabled="dashLoading" x-text="dashLoading ? '刷新中...' : '刷新看板'"></button>
+        </div>
+
+        <!-- KPI Row -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div class="panel p-4">
+            <div class="text-[12px] text-zinc-500">累计评估归档 / 纳管系统数</div>
+            <div class="text-[22px] font-semibold text-zinc-950 mt-1 mono">
+              <span x-text="dashboard.total_assessments"></span>
+              <span class="text-[13px] font-normal text-zinc-400 mx-1">/</span>
+              <span x-text="dashboard.unique_systems"></span>
+            </div>
+            <div class="text-[12px] text-zinc-500 mt-1">满足 PIPL 第 56 条 ≥ 3 年归档留存</div>
+          </div>
+
+          <div class="panel p-4">
+            <div class="text-[12px] text-zinc-500">门禁结论分布</div>
+            <div class="flex items-center gap-2 mt-2 text-[12px] mono">
+              <span class="badge bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="`PASS ${dashboard.gate_counts.pass}`"></span>
+              <span class="badge bg-amber-50 text-amber-800 border border-amber-200" x-text="`WARN ${dashboard.gate_counts.warn}`"></span>
+              <span class="badge bg-red-50 text-red-800 border border-red-200" x-text="`BLOCK ${dashboard.gate_counts.block}`"></span>
+            </div>
+            <div class="text-[12px] text-zinc-500 mt-2">按历次提交门禁状态实时统计</div>
+          </div>
+
+          <div class="panel p-4">
+            <div class="text-[12px] text-zinc-500">跨系统整改闭环进度</div>
+            <div class="flex items-center gap-2 mt-2 text-[12px] mono">
+              <span class="badge bg-zinc-100 text-zinc-800 border border-zinc-300" x-text="`Open ${dashboard.remediation_counts.Open}`"></span>
+              <span class="badge bg-amber-50 text-amber-800 border border-amber-200" x-text="`进行中 ${dashboard.remediation_counts['In Progress']}`"></span>
+              <span class="badge bg-emerald-50 text-emerald-800 border border-emerald-200" x-text="`Closed ${dashboard.remediation_counts.Closed}`"></span>
+            </div>
+            <div class="text-[12px] text-zinc-500 mt-2">可在下方直接流转整改项状态</div>
+          </div>
+
+          <div class="panel p-4 border-l-4" :class="dashboard.audit_chain.valid ? 'border-l-emerald-700' : 'border-l-red-700'">
+            <div class="text-[12px] text-zinc-500">审计日志哈希链验真（PC-ACC-02）</div>
+            <div class="flex items-center gap-2 mt-1.5">
+              <span class="h-2.5 w-2.5 rounded-full" :class="dashboard.audit_chain.valid ? 'bg-emerald-700' : 'bg-red-700'"></span>
+              <span class="font-semibold text-[14px]" :class="dashboard.audit_chain.valid ? 'text-emerald-800' : 'text-red-800'" x-text="dashboard.audit_chain.valid ? '链条完整无篡改' : '检测到篡改异常'"></span>
+            </div>
+            <div class="text-[12px] text-zinc-500 mt-1.5" x-text="`共 ${dashboard.audit_chain.total_entries} 条审计记录`"></div>
+          </div>
+        </div>
+
+        <!-- Expiring Waivers Alert -->
+        <div x-show="dashboard.expiring_waivers.length" class="panel border-amber-300 bg-amber-50/70 p-3.5 space-y-1.5">
+          <div class="font-semibold text-[13px] text-amber-900">即将到期或已过期风险豁免预警（15 天内）</div>
+          <template x-for="w in dashboard.expiring_waivers" :key="`${w.assessment_id}-${w.waiver_id}`">
+            <div class="text-[12px] text-amber-900 flex flex-wrap gap-3">
+              <span class="font-medium" x-text="w.system_name"></span>
+              <span class="mono" x-text="w.waiver_id"></span>
+              <span>到期日：<span class="mono" x-text="w.expires_at"></span></span>
+              <span class="badge" :class="w.expired ? 'bg-red-700 text-white' : 'bg-amber-200 text-amber-950'" x-text="w.expired ? `已过期 ${Math.abs(w.days_remaining)} 天` : `剩余 ${w.days_remaining} 天`"></span>
+            </div>
+          </template>
+        </div>
+
+        <!-- Archived Assessments -->
+        <div class="panel overflow-hidden">
+          <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">已加密归档的评估记录</div>
+          <div x-show="!dashboard.recent_assessments.length" class="p-4 text-[12px] text-zinc-500">暂无存档记录。请回到「评估工作台」点击右上角「保存评估存档」。</div>
+          <div class="overflow-x-auto" x-show="dashboard.recent_assessments.length">
+            <table class="w-full">
+              <thead><tr><th class="th">评估档案 ID</th><th class="th">系统名称</th><th class="th">行业</th><th class="th">门禁结论</th><th class="th">固有 / 残余</th><th class="th">提交人</th><th class="th">归档时间</th><th class="th w-28">操作</th></tr></thead>
+              <tbody>
+                <template x-for="item in dashboard.recent_assessments" :key="item.id">
+                  <tr class="hover:bg-zinc-50">
+                    <td class="td mono text-[12px]" x-text="item.id"></td>
+                    <td class="td"><div class="font-medium text-zinc-900" x-text="item.system_name"></div><div class="text-[11px] text-zinc-500 mono" x-text="item.system_id"></div></td>
+                    <td class="td text-[12px]" x-text="label('IndustrySector', item.industry_sector)"></td>
+                    <td class="td"><span class="badge mono uppercase" :class="item.gate_status==='pass'?'bg-emerald-50 text-emerald-800 border border-emerald-200':item.gate_status==='warn'?'bg-amber-50 text-amber-800 border border-amber-200':'bg-red-50 text-red-800 border border-red-200'" x-text="item.gate_status"></span></td>
+                    <td class="td mono text-[12px]"><span x-text="`${item.inherent_score} -> ${item.residual_score}`"></span></td>
+                    <td class="td text-[12px]" x-text="item.submitted_by"></td>
+                    <td class="td mono text-[12px] text-zinc-500" x-text="item.created_at"></td>
+                    <td class="td"><button class="btn btn-outline py-1 px-2 text-[12px]" @click="loadArchivedAssessment(item.id)">载入工作台</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Open Remediations & Audit Logs -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="panel overflow-hidden">
+            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">待闭环整改台账</div>
+            <div x-show="!dashboard.open_remediations.length" class="p-4 text-[12px] text-zinc-500">当前无待闭环整改项。</div>
+            <div class="overflow-x-auto" x-show="dashboard.open_remediations.length">
+              <table class="w-full">
+                <thead><tr><th class="th">系统 / 编号</th><th class="th">整改动作</th><th class="th">目标日</th><th class="th w-28">状态</th></tr></thead>
+                <tbody>
+                  <template x-for="rem in dashboard.open_remediations" :key="rem.id">
+                    <tr class="hover:bg-zinc-50">
+                      <td class="td"><div class="font-medium text-[12px]" x-text="rem.system_name"></div><div class="mono text-[11px] text-zinc-500" x-text="`${rem.rem_id} (${rem.control_id || '-'})`"></div></td>
+                      <td class="td text-[12px]" x-text="rem.action"></td>
+                      <td class="td mono text-[11px]" x-text="rem.due_date || '-'"></td>
+                      <td class="td">
+                        <select class="inp text-[12px] py-1" :value="rem.status" @change="updateRemediationStatus(rem, $event.target.value)">
+                          <option value="Open">Open</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Closed">Closed</option>
+                        </select>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel overflow-hidden">
+            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">不可篡改操作审计日志（最近 20 条）</div>
+            <div class="overflow-x-auto">
+              <table class="w-full">
+                <thead><tr><th class="th">ID</th><th class="th">操作人</th><th class="th">动作</th><th class="th">哈希指纹</th><th class="th">时间</th></tr></thead>
+                <tbody>
+                  <template x-for="log in dashboard.recent_audit_logs" :key="log.id">
+                    <tr>
+                      <td class="td mono text-[12px]" x-text="log.id"></td>
+                      <td class="td text-[12px]" x-text="log.actor"></td>
+                      <td class="td mono text-[11px]" x-text="log.action"></td>
+                      <td class="td mono text-[11px] text-zinc-500" x-text="log.entry_hash.slice(0, 12) + '...'"></td>
+                      <td class="td mono text-[11px] text-zinc-500" x-text="log.created_at"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
+
+  <!-- ============ Login Modal ============ -->
+  <div x-show="loginModal" class="fixed inset-0 z-50 bg-zinc-950/40 grid place-items-center p-4" @keydown.escape.window="loginModal=false">
+    <div class="panel w-full max-w-md p-5 space-y-4 shadow-xl" @click.outside="loginModal=false">
+      <div class="flex items-center justify-between border-b border-zinc-200 pb-2.5">
+        <span class="font-semibold text-[15px] text-zinc-950">登录 DPIA-as-Code 治理平台</span>
+        <button class="text-zinc-400 hover:text-zinc-800 text-[13px]" @click="loginModal=false">关闭</button>
+      </div>
+      <div class="text-[12px] text-zinc-500">
+        内置演示账号（口令以 scrypt 加盐哈希存储，登录后自动启用本地加密存档与看板）：
+        <div class="flex gap-2 mt-2">
+          <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('dpo', 'dpo123')">填入 DPO/CCO 账号</button>
+          <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('reporter', 'reporter123')">填入业务填报人账号</button>
+        </div>
+      </div>
+      <form class="space-y-3" @submit.prevent="submitLogin()">
+        <div><span class="lbl">用户名</span><input class="inp" x-model="loginForm.username" placeholder="dpo 或 reporter" required></div>
+        <div><span class="lbl">密码</span><input type="password" class="inp" x-model="loginForm.password" placeholder="输入密码" required></div>
+        <div x-show="loginError" class="rounded bg-red-50 border border-red-200 px-3 py-2 text-[12px] text-red-800" x-text="loginError"></div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" class="btn btn-outline" @click="loginModal=false">取消</button>
+          <button type="submit" class="btn btn-dark">确认登录</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- Toast -->
   <div x-show="toast" x-transition class="fixed bottom-5 right-5 bg-zinc-900 text-white text-[13px] rounded px-3.5 py-2 shadow-md" x-text="toast"></div>

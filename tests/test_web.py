@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 import httpx
+from cryptography.fernet import Fernet
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from dpia_as_code.web.api import app
+from dpia_as_code.config import load_config  # noqa: E402
+from dpia_as_code.web.api import app, create_app  # noqa: E402
 
 
 class TestWebWorkbenchAPI(unittest.IsolatedAsyncioTestCase):
@@ -114,6 +117,91 @@ class TestWebWorkbenchAPI(unittest.IsolatedAsyncioTestCase):
         body = res.json()
         self.assertIn("errors", body)
         self.assertTrue(len(body["errors"]) > 0)
+
+
+class TestWebAuthAndPersistenceAPI(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        cfg = load_config(
+            env={
+                "DPIA_DATA_DIR": self.tmp_dir.name,
+                "DPIA_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
+                "DPIA_AUTH_SECRET": "test-web-session-secret",
+            }
+        )
+        test_app = create_app(cfg)
+        transport = httpx.ASGITransport(app=test_app)
+        self.client = httpx.AsyncClient(transport=transport, base_url="http://test")
+
+    async def asyncTearDown(self) -> None:
+        await self.client.aclose()
+        self.tmp_dir.cleanup()
+
+    async def test_auth_required_then_login_archive_remediate_and_dashboard(self) -> None:
+        # 1. Unauthenticated checks
+        me_anon = await self.client.get("/api/auth/me")
+        self.assertEqual(me_anon.status_code, 200)
+        self.assertFalse(me_anon.json()["authenticated"])
+
+        unauth_dash = await self.client.get("/api/dashboard")
+        self.assertEqual(unauth_dash.status_code, 401)
+
+        # 2. Failed login rejected
+        bad_login = await self.client.post(
+            "/api/auth/login", json={"username": "dpo", "password": "wrong"}
+        )
+        self.assertEqual(bad_login.status_code, 401)
+
+        # 3. Valid login sets HttpOnly cookie
+        login_res = await self.client.post(
+            "/api/auth/login", json={"username": "dpo", "password": "dpo123"}
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(login_res.json()["user"]["role"], "dpo")
+
+        me_auth = await self.client.get("/api/auth/me")
+        self.assertTrue(me_auth.json()["authenticated"])
+        self.assertEqual(me_auth.json()["user"]["username"], "dpo")
+
+        # 4. Save an assessment snapshot
+        spec = (await self.client.get("/api/examples/banking_retail_credit_ai")).json()["spec"]
+        save_res = await self.client.post("/api/assessments", json={"spec": spec})
+        self.assertEqual(save_res.status_code, 201)
+        record_id = save_res.json()["id"]
+        self.assertEqual(save_res.json()["gate_status"], "warn")
+
+        # 5. List & fetch decrypted assessment detail
+        list_res = await self.client.get("/api/assessments")
+        self.assertEqual(list_res.status_code, 200)
+        self.assertEqual(len(list_res.json()["items"]), 1)
+
+        detail_res = await self.client.get(f"/api/assessments/{record_id}")
+        self.assertEqual(detail_res.status_code, 200)
+        detail = detail_res.json()["assessment"]
+        self.assertEqual(detail["spec"]["metadata"]["system_id"], "bank-retail-ai-credit")
+
+        # 6. Dashboard shows saved record & open remediations, then update remediation status
+        dash1 = (await self.client.get("/api/dashboard")).json()
+        self.assertEqual(dash1["total_assessments"], 1)
+        self.assertTrue(dash1["audit_chain"]["valid"])
+        self.assertGreaterEqual(len(dash1["open_remediations"]), 1)
+
+        rem_id = dash1["open_remediations"][0]["id"]
+        patch_res = await self.client.patch(
+            f"/api/remediations/{rem_id}",
+            json={"status": "Closed", "evidence": "PR#999"},
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.json()["remediation"]["status"], "Closed")
+
+        dash2 = (await self.client.get("/api/dashboard")).json()
+        self.assertEqual(dash2["remediation_counts"]["Closed"], 1)
+        self.assertTrue(dash2["audit_chain"]["valid"])
+
+        # 7. Logout clears cookie
+        logout_res = await self.client.post("/api/auth/logout")
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertFalse((await self.client.get("/api/auth/me")).json()["authenticated"])
 
 
 if __name__ == "__main__":

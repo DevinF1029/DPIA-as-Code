@@ -126,12 +126,21 @@ function workbench() {
     errors: [],
     stale: false,
     loading: false,
+    viewMode: 'workbench',
     leftTab: 'system',
     rightTab: 'overview',
     matrixMode: 'residual',
     selectedExample: '',
     asOf: new Date().toISOString().slice(0, 10),
     toast: '',
+    user: null,
+    loginModal: false,
+    loginForm: { username: '', password: '' },
+    loginError: '',
+    saving: false,
+    dashboard: null,
+    dashLoading: false,
+    _pendingAction: null,
     _timer: null,
     _seq: 0,
     _syncingReview: false,
@@ -144,6 +153,7 @@ function workbench() {
         securityLevel: 'loose',
         flowchart: { htmlLabels: true, curve: 'linear' },
       });
+      await this.checkAuth();
       const res = await fetch('/api/meta');
       this.meta = await res.json();
       const preferred = this.meta.examples.find((e) => e.id === 'banking_retail_credit_ai') || this.meta.examples[0];
@@ -154,6 +164,142 @@ function workbench() {
       this.$watch('review', () => {
         if (!this._syncingReview) this.scheduleAssess(450);
       });
+    },
+
+    // ---------------- Auth, Persistence & Dashboard ----------------
+    async checkAuth() {
+      try {
+        const res = await fetch('/api/auth/me');
+        const data = await res.json();
+        this.user = data.authenticated ? data.user : null;
+      } catch {
+        this.user = null;
+      }
+    },
+    fillDemoAccount(username, password) {
+      this.loginForm.username = username;
+      this.loginForm.password = password;
+      this.loginError = '';
+    },
+    async submitLogin() {
+      this.loginError = '';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.loginForm),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          this.loginError = data.message || '登录失败，请检查账号或密码';
+          return;
+        }
+        this.user = data.user;
+        this.loginModal = false;
+        this.loginForm.password = '';
+        this.notify(`欢迎，${this.user.display_name}`);
+        const next = this._pendingAction;
+        this._pendingAction = null;
+        if (next) await next();
+        else if (this.viewMode === 'dashboard') await this.loadDashboard();
+      } catch (e) {
+        this.loginError = `登录请求失败：${e.message}`;
+      }
+    },
+    async logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      this.user = null;
+      this.dashboard = null;
+      this.viewMode = 'workbench';
+      this.notify('已安全退出登录');
+    },
+    async saveAssessment() {
+      if (!this.user) {
+        this._pendingAction = () => this.saveAssessment();
+        this.loginModal = true;
+        return;
+      }
+      this.saving = true;
+      try {
+        const res = await fetch('/api/assessments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ spec: cleanSpec(this.spec), as_of: this.asOf || null, review: this.review }),
+        });
+        const data = await res.json();
+        if (res.status === 401) {
+          this.user = null;
+          this._pendingAction = () => this.saveAssessment();
+          this.loginModal = true;
+          return;
+        }
+        if (!res.ok) {
+          this.errors = data.errors || [data.message || '存档失败'];
+          this.notify('保存失败：请先修正架构校验错误');
+          return;
+        }
+        this.notify(`已加密存档至数据库：${data.id}`);
+        if (this.viewMode === 'dashboard') await this.loadDashboard();
+      } catch (e) {
+        this.notify(`保存出错：${e.message}`);
+      } finally {
+        this.saving = false;
+      }
+    },
+    async openDashboard() {
+      this.viewMode = 'dashboard';
+      if (!this.user) {
+        this._pendingAction = () => this.loadDashboard();
+        this.loginModal = true;
+        return;
+      }
+      await this.loadDashboard();
+    },
+    async loadDashboard() {
+      if (!this.user) return;
+      this.dashLoading = true;
+      try {
+        const query = this.asOf ? `?as_of=${encodeURIComponent(this.asOf)}` : '';
+        const res = await fetch(`/api/dashboard${query}`);
+        if (res.status === 401) {
+          this.user = null;
+          this.loginModal = true;
+          return;
+        }
+        if (res.ok) this.dashboard = await res.json();
+      } finally {
+        this.dashLoading = false;
+      }
+    },
+    async loadArchivedAssessment(recordId) {
+      const res = await fetch(`/api/assessments/${encodeURIComponent(recordId)}`);
+      if (!res.ok) {
+        this.notify('读取归档记录失败');
+        return;
+      }
+      const data = await res.json();
+      const item = data.assessment;
+      this._syncingReview = true;
+      this.spec = normalizeSpec(item.spec);
+      this.review = { ...defaultReview(item.system_id), ...(item.review || {}) };
+      this.selectedExample = '';
+      this.viewMode = 'workbench';
+      this.$nextTick(() => { this._syncingReview = false; });
+      this.notify(`已从加密档案还原：${item.id}`);
+      this.scheduleAssess(0);
+    },
+    async updateRemediationStatus(rem, newStatus) {
+      const res = await fetch(`/api/remediations/${rem.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, evidence: rem.evidence }),
+      });
+      if (!res.ok) {
+        this.notify('更新整改状态失败');
+        return;
+      }
+      this.notify(`${rem.rem_id} 已更新为 ${newStatus}`);
+      await this.loadDashboard();
     },
 
     // ---------------- labels & options ----------------
