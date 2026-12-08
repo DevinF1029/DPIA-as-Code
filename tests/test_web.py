@@ -13,8 +13,8 @@ from cryptography.fernet import Fernet
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from dpia_as_code.config import load_config  # noqa: E402
-from dpia_as_code.web.api import app, create_app  # noqa: E402
+from dpia_as_code.config import load_config
+from dpia_as_code.web.api import app, create_app
 
 
 class TestWebWorkbenchAPI(unittest.IsolatedAsyncioTestCase):

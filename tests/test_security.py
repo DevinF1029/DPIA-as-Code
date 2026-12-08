@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from dpia_as_code.security import (  # noqa: E402
+from dpia_as_code.security import (
     GENESIS_AUDIT_HASH,
     AuthTokenError,
     CipherError,

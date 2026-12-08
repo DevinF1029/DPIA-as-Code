@@ -12,8 +12,8 @@ from pydantic import ValidationError
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from dpia_as_code.config import load_config  # noqa: E402
-from dpia_as_code.paths import (  # noqa: E402
+from dpia_as_code.config import load_config
+from dpia_as_code.paths import (
     get_examples_dir,
     get_repo_root,
     get_rules_dir,
@@ -64,9 +64,8 @@ class TestPathsAndConfig(unittest.TestCase):
             self.assertEqual(cfg1.auth_secret, cfg2.auth_secret)
 
     def test_invalid_port_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(ValidationError):
-                load_config(env={"DPIA_DATA_DIR": tmp, "DPIA_PORT": "70000"})
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValidationError):
+            load_config(env={"DPIA_DATA_DIR": tmp, "DPIA_PORT": "70000"})
 
 
 if __name__ == "__main__":

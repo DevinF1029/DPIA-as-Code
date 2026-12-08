@@ -120,7 +120,7 @@ def verify_token(token: str, secret: str, now: int | None = None) -> TokenPayloa
     ).digest()
     try:
         actual_sig = _b64u_decode(sig_b64)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise AuthTokenError("Invalid token signature encoding.") from exc
 
     if not hmac.compare_digest(actual_sig, expected_sig):
@@ -134,7 +134,7 @@ def verify_token(token: str, secret: str, now: int | None = None) -> TokenPayloa
             display_name=str(claims["display_name"]),
             exp=int(claims["exp"]),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise AuthTokenError("Corrupted session token claims.") from exc
 
     current = int(time.time()) if now is None else int(now)

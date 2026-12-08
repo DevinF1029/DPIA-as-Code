@@ -32,7 +32,7 @@ class FieldCipher:
         key_bytes = key.encode("ascii") if isinstance(key, str) else key
         try:
             self._fernet = Fernet(key_bytes)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ValueError("Invalid Fernet encryption key.") from exc
 
     def encrypt_text(self, plaintext: str) -> str:
