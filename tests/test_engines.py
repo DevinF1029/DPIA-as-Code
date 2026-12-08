@@ -157,16 +157,37 @@ class TestGovernancePolicyEdgeCases(unittest.TestCase):
         self.assertIn(RedLineId.RL_01, {r.red_line_id for r in report.gate.red_line_violations})
         self.assertEqual(report.gate.status, "block")
 
-        # Switch to high_risk (no prohibited practice) -> FRIA required
+        # Switch to high_risk for general private HR deployment -> High-Risk AI flagged, NO Art. 27 FRIA
         payload["metadata"]["ai_system"] = {
             "is_ai_system": True,
             "risk_tier": "high_risk",
+            "deployer_type": "private_general",
+            "annex_iii_point": "4_employment_hr",
             "prohibited_practices": [],
             "transparency_notice": True,
         }
-        fria_report = self._run(payload)
-        self.assertTrue(fria_report.threshold.fria_required)
-        self.assertEqual(fria_report.gate.red_line_violations, [])
+        hr_report = self._run(payload)
+        self.assertTrue(hr_report.threshold.dpia_required)
+        self.assertFalse(hr_report.threshold.fria_required)
+        self.assertEqual(hr_report.gate.red_line_violations, [])
+
+        # Critical infrastructure (Annex III point 2) is explicitly excluded from Art. 27(1) FRIA
+        payload["metadata"]["ai_system"]["deployer_type"] = "private_public_service"
+        payload["metadata"]["ai_system"]["annex_iii_point"] = "2_critical_infrastructure"
+        crit_report = self._run(payload)
+        self.assertFalse(crit_report.threshold.fria_required)
+
+        # Public body deploying Annex III HR AI -> FRIA required
+        payload["metadata"]["ai_system"]["deployer_type"] = "public_body"
+        payload["metadata"]["ai_system"]["annex_iii_point"] = "4_employment_hr"
+        public_fria_report = self._run(payload)
+        self.assertTrue(public_fria_report.threshold.fria_required)
+
+        # Private entity deploying Annex III 5(b) credit scoring -> FRIA required
+        payload["metadata"]["ai_system"]["deployer_type"] = "private_general"
+        payload["metadata"]["ai_system"]["annex_iii_point"] = "5b_credit_scoring"
+        credit_fria_report = self._run(payload)
+        self.assertTrue(credit_fria_report.threshold.fria_required)
 
     def test_ciio_and_important_data_triggers_cn_dsl_assessment(self) -> None:
         payload = copy.deepcopy(self.base_payload)

@@ -83,7 +83,7 @@ class ThresholdAssessment(BaseModel):
     )
     important_data_assessment_required: bool = Field(
         default=False,
-        description="Whether China DSL Art. 30 / NDSR Art. 31 important data risk assessment is required.",
+        description="Whether China DSL Art. 30 / NDSR Art. 31 & 33 important data risk assessment is required.",
     )
     financial_assessment_required: bool = Field(
         default=False,

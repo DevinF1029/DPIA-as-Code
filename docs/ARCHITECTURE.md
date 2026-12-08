@@ -89,7 +89,7 @@ flowchart TB
 | `rules_loader.py` | Policy-as-Code 规则包加载与核验 | `RulePackBundle`, `load_rule_bundle()` | 加载核心 4 份规则与可选行业规则包（`cn_financial_nfra.yaml`），校验控制编号完整性 |
 | `engines/` | 五阶段分析与门禁决策引擎 | `assess_dataflow()`, `evaluate_red_lines()`, `evaluate_thresholds()`, `map_threats_and_score()`, `evaluate_gate()` | 无副作用纯函数设计，规则参数与业务逻辑分离 |
 | `reporter.py` | 审计报告与整改初始清单构建 | `render_markdown_report()`, `render_pr_comment()`, `build_default_remediations()`, `build_default_signoffs()` | 自动融合引擎输出与人工 `HumanReviewSheet`，编译无占位符交付文本 |
-| `security/` | 应用层加密与认证鉴权原语 | `FieldCipher`, `sha256_json()`, `hash_password()`, `verify_password()`, `issue_token()`, `verify_token()`, `compute_audit_hash()` | “加密存证（Fernet）”与“认证防篡改（scrypt + HMAC + SHA-256 链）”职责正交 |
+| `security/` | 应用层加密与认证鉴权原语 | `FieldCipher`, `sha256_json()`, `hash_password()`, `verify_password()`, `issue_token()`, `verify_token()`, `compute_audit_hash()` | “本地轻量加密存证（Fernet）”与“认证/篡改可检测（scrypt + HMAC + SHA-256 链）”职责正交 |
 | `storage/` | SQLite 关系 + 密文混合仓储 | `SqliteRepository`, `DashboardSummary`, `AuditChainResult` | 短生命周期连接上下文、外键级联、索引查询字段明文化与大载荷密文隔离 |
 | `web/api.py` | FastAPI 应用工厂与 REST 接口 | `create_app()`, `app` | 依赖注入 `AppConfig` 便于测试隔离；无状态试算与有状态存档分离 |
 | `web/static/` | 零构建单页交互式前端 | `index.html`, `app.js` | Tailwind + Alpine.js + Mermaid + Marked；无 Webpack/Vite 构建链 |
@@ -159,14 +159,15 @@ flowchart LR
 
 ---
 
-## 5. 双加密与防篡改审计安全架构（`security/`）
+## 5. 双加密与篡改可检测审计安全架构（`security/`）
 
-围绕 **PC-ENC-02（静态存储加密）** 与 **PC-ACC-01/02（访问认证与防篡改审计日志）**，系统在 `src/dpia_as_code/security/` 中引入两类正交密码学模块：
+围绕 **PC-ENC-02（静态存储加密）** 与 **PC-ACC-01/02（访问认证与审计日志完整性）**，系统在 `src/dpia_as_code/security/` 中引入两类正交密码学模块：
 
 ### 5.1 应用层静态加密与溯源摘要（`security/crypto.py`）
 
-* **对称认证加密（Authenticated Encryption）**：`FieldCipher` 封装 `cryptography.fernet.Fernet`（底层为 **AES-128-CBC + PKCS7 填充 + HMAC-SHA256 认证标签 + 64-bit 时间戳 + 128-bit 随机 IV**）。
+* **对称认证加密（本地工作台演示/轻量级实现）**：`FieldCipher` 封装 `cryptography.fernet.Fernet`（底层为 **AES-128-CBC + PKCS7 填充 + HMAC-SHA256 认证标签 + 64-bit 时间戳 + 128-bit 随机 IV**）。
   * **为什么选择应用层字段加密而非仅依赖磁盘加密**：磁盘级加密只能防物理介质丢失，一旦数据库文件 `dpia.db` 被拷贝或 SQLite 只读访问被获取，明文业务架构声明、人员填报意见和风险弱点报告仍会裸奔。应用层加密确保只有持有 `DPIA_ENCRYPTION_KEY` 的应用进程能解开敏感载荷；若密文在 DB 中被任意字节改写或使用错误密钥读取，Fernet HMAC 校验会立即失败并抛出 `CipherError`。
+  * **密码算法与生产替代边界（合规自省声明）**：`rules/red_lines.yaml` 与控制库 `PC-ENC-02` 对金融/CIIO 生产库建议采用 **AES-256 或国密 SM4**；当前工作台采用 Fernet（AES-128-CBC）是出于 Python 单机零原生编译依赖的工程折衷（**适用于本地演示与轻量团队使用**）。面向金融、CIIO 或等保三级以上生产部署时，应将 `FieldCipher` 替换为 **国密 SM4 / AES-256-GCM 配合硬件 HSM / 企业 KMS**。
 * **确定性完整性摘要（Provenance Digest）**：
   * `sha256_json()` 对输入对象执行键名排序与无空格序列化（`sort_keys=True, separators=(",", ":")`）后计算 SHA-256。
   * 每次评估存档都会同步计算并落库 `spec_sha256`（架构声明指纹）与 `rules_sha256`（当前规则包指纹），支持审计阶段验证“当时的评估报告确实基于特定版本的架构与规则”。
@@ -179,10 +180,11 @@ flowchart LR
     * Payload 包含 `username`、`role`、`display_name` 与过期时间戳 `exp`（Base64URL 无填充编码）。
     * 签名段使用 `HMAC-SHA256(DPIA_AUTH_SECRET, payload_b64)`。
   * 服务端不维护服务器内存 Session 表（保持 Web 进程无状态可横向拓展），通过 `HttpOnly; SameSite=Lax` Cookie（`dpia_session`）下发给浏览器，同时兼容 `Authorization: Bearer <token>` 供自动化客户端调用。
-* **防篡改审计日志哈希链（Tamper-Evident Audit Chain）**：
+* **篡改可检测审计日志哈希链（Tamper-Evident Audit Chain）**：
   * 每条审计记录写入时，在同一个数据库事务内读取上一条记录的 `entry_hash`（首条记录锚定至创世哈希 `GENESIS_AUDIT_HASH = "0" * 64`）。
   * 通过 `compute_audit_hash()` 对 `(prev_hash, actor, action, target_id, details_json, created_at)` 进行规范 JSON 序列化并计算 SHA-256，产出当前行 `entry_hash`。
-  * 任何在数据库层面对历史审计记录的 `UPDATE`、`DELETE` 或中间插入都会破坏后续链环；`verify_audit_chain()` 从首行顺序重算全表，精确定位破坏点 `broken_at_id` 并在治理看板实时公示结果。
+  * 任何在数据库层面对历史审计记录的静默 `UPDATE`、`DELETE` 或中间插入都会破坏后续链环；`verify_audit_chain()` 从首行顺序重算全表，精确定位破坏点 `broken_at_id` 并在治理看板实时公示结果。
+  * **安全边界说明**：本地无外部锚定（WORM/独立日志服务器）的 SHA-256 链属于**“篡改可检测（Tamper-Evident）”**而非物理意义上的“绝对防篡改（Tamper-Proof）”——同时持有数据库写权限的攻击者理论上可从篡改行起向后重算整条链。生产合规归档须同步将周期根哈希（Checkpoint）外发至只读 WORM 存储或独立 SIEM。
 
 ---
 
@@ -267,7 +269,7 @@ erDiagram
 
 * **短生命周期连接上下文**：`_connect()` 每次操作打开独立连接（`timeout=10.0`），显式执行 `PRAGMA foreign_keys = ON`，成功提交、异常回滚并立即在 `finally` 中 `close()`。该模式天然兼容 FastAPI 异步/线程池工作线程，避免跨线程复用同一 `sqlite3.Connection` 对象或长期持有连接导致 Windows 文件句柄锁定。
 * **同事务原子落库**：`save_assessment()` 与 `update_remediation_status()` 均在**单个 SQLite 事务块**内同时完成业务记录写入与 `_append_audit_in_tx()` 哈希链审计追加，确保业务状态与审计轨迹严格一致，不会出现“业务成功但审计漏记”。
-* **默认演示账号惰性播种**：仅在 `users` 表行数为 `0` 时自动写入 `reporter / reporter123` 与 `dpo / dpo123` 的 `scrypt` 散列凭证，不存储任何明文口令。
+* **默认演示账号惰性播种（仅限本机开发演示）**：仅在 `users` 表行数为 `0` 时自动写入 `reporter / reporter123` 与 `dpo / dpo123` 的 `scrypt` 散列凭证（不存储任何明文口令）。**注意：上述账号仅用于本地快速体验，生产部署前必须禁用、删除或重置为高强度独立凭证。**
 
 ---
 

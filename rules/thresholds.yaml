@@ -111,9 +111,15 @@ jurisdiction_rules:
         related_controls: [PC-AI-03]
 
       - rule_id: AIA-ART06-HRAI
-        title: "High-Risk AI System Classification (Triggers FRIA)"
-        legal_reference: "EU AI Act Art. 6, Annex III & Art. 27"
+        title: "High-Risk AI System Classification (EU AI Act Art. 6 & Annex III)"
+        legal_reference: "EU AI Act Art. 6, Art. 9, Art. 14 & Annex III"
         condition_key: "ai_high_risk_or_biometric_credit"
+        related_controls: [PC-AI-01, PC-AI-03, PC-AI-04]
+
+      - rule_id: AIA-ART27-FRIA
+        title: "Fundamental Rights Impact Assessment Required (FRIA — Qualified Deployer / Annex III 5b, 5c)"
+        legal_reference: "EU AI Act (EU 2024/1689) Art. 27(1)"
+        condition_key: "ai_fria_deployer_scope"
         related_controls: [PC-AI-01, PC-AI-03, PC-AI-04]
 
       - rule_id: AIA-ART13-TRNS
@@ -126,8 +132,8 @@ jurisdiction_rules:
     dpia_trigger_min_criteria: 1
     criteria:
       - rule_id: DSL-ART30-IMP
-        title: "Important / Core Data Processing Requires Annual Risk Assessment"
-        legal_reference: "DSL Art. 21 & Art. 30; NDSR Art. 29 & Art. 31; GB/T 43697"
+        title: "Important / Core Data Processing Requires Risk Assessment & Annual Reporting"
+        legal_reference: "DSL Art. 21 & Art. 30; NDSR Art. 29, Art. 31 & Art. 33; GB/T 43697"
         condition_key: "has_important_or_core_data"
         related_controls: [PC-DAT-02, PC-GOV-06]
 

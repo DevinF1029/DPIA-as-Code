@@ -23,6 +23,8 @@ metadata:
   ai_system:
     is_ai_system: true
     risk_tier: high_risk
+    deployer_type: private_general
+    annex_iii_point: 5b_credit_scoring
     prohibited_practices: []
     transparency_notice: true
     model_card_ref: docs/model_cards/retail_credit_llm_v3.md

@@ -31,6 +31,8 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(res.exit_code, 0, res.output)
         self.assertIn("综合隐私、数据安全与 AI 影响评估报告", res.output)
         self.assertIn("PASS（自动放行）", res.output)
+        self.assertIn("## 五、 专项影响评估", res.output)
+        self.assertIn("N/A", res.output)
         self.assertIn("```mermaid", res.output)
 
     def test_assess_markdown_block_on_kyc(self) -> None:
@@ -39,6 +41,8 @@ class TestCLI(unittest.TestCase):
         self.assertIn("BLOCK（阻断合并）", res.output)
         self.assertIn("RL-03", res.output)
         self.assertIn("RL-05", res.output)
+        self.assertIn("## 五、 专项影响评估", res.output)
+        self.assertIn("## 六、 LINDDUN", res.output)
 
     def test_assess_pr_comment_and_json_formats(self) -> None:
         pr_res = self.runner.invoke(

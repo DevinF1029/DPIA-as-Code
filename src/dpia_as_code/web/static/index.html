@@ -147,6 +147,13 @@
               <div><span class="lbl">AI 风险分级</span>
                 <select class="inp" x-model="spec.metadata.ai_system.risk_tier"><template x-for="o in opts('AIRiskTier')" :key="o.value"><option :value="o.value" x-text="o.label"></option></template></select></div>
               <div><span class="lbl">模型卡片（Model Card）引用</span><input class="inp" x-model="spec.metadata.ai_system.model_card_ref"></div>
+              <div><span class="lbl">部署主体类型（Art. 27 FRIA 范围）</span>
+                <select class="inp" x-model="spec.metadata.ai_system.deployer_type"><template x-for="o in opts('AIDeployerType')" :key="o.value"><option :value="o.value" x-text="o.label"></option></template></select></div>
+              <div><span class="lbl">Annex III 高风险场景</span>
+                <select class="inp" x-model="spec.metadata.ai_system.annex_iii_point">
+                  <option value="">自动推断 / 未指定</option>
+                  <template x-for="o in opts('AIAnnexIIIPoint')" :key="o.value"><option :value="o.value" x-text="o.label"></option></template>
+                </select></div>
               <label class="tog col-span-2"><input type="checkbox" x-model="spec.metadata.ai_system.transparency_notice">已向自然人明确告知 AI 交互或生成属性</label>
               <div class="col-span-2"><span class="lbl text-red-700">Art. 5 禁止类实践（命中将触发红线 RL-01）</span>
                 <div class="flex flex-wrap gap-1.5"><template x-for="o in opts('ProhibitedAIPractice')" :key="o.value">
@@ -572,7 +579,7 @@
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">系统名称：</span><span class="font-medium text-zinc-900" x-text="spec.metadata.name"></span></div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">行业 / CIIO：</span><span x-text="label('IndustrySector', spec.metadata.industry_sector)"></span> / <span x-text="spec.metadata.is_ciio ? '是 CIIO' : '非 CIIO'"></span></div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">触发评估：</span>
-                    <span class="mono" x-text="[result.report.threshold.dpia_required ? 'DPIA/PIA' : '', result.report.threshold.fria_required ? 'FRIA' : '', result.report.threshold.important_data_assessment_required ? '重要数据评估' : '', result.report.threshold.financial_assessment_required ? '银保专项评估' : ''].filter(Boolean).join(' + ') || '未触发强制评估'"></span>
+                    <span class="mono" x-text="[result.report.threshold.dpia_required ? 'DPIA/PIA' : '', result.report.threshold.fria_required ? 'FRIA' : '', result.report.threshold.important_data_assessment_required ? '重要数据风险评估' : '', result.report.threshold.financial_assessment_required ? '银保专项评估' : ''].filter(Boolean).join(' + ') || '未触发强制评估'"></span>
                   </div>
                   <div class="text-[12px] text-zinc-600"><span class="text-zinc-400">门禁状态：</span><span class="font-semibold" :class="gateStyle(result.report.gate.status).titleColor" x-text="gateStyle(result.report.gate.status).text"></span></div>
                 </div>
@@ -618,14 +625,14 @@
                 </div>
 
                 <div x-show="result.report.threshold.fria_required" class="item border-slate-300">
-                  <div class="font-semibold text-[12px] text-slate-900">4.1 EU AI Act 基本权利影响评估（FRIA — Art. 27 已自动激活）</div>
+                  <div class="font-semibold text-[12px] text-slate-900">4.1 EU AI Act 基本权利影响评估（FRIA — Art. 27(1) 已自动激活）</div>
                   <div><span class="lbl">受影响自然人群体与调用频次</span><textarea class="inp" rows="2" x-model="review.fria_affected_groups" placeholder="说明受影响群体范围、弱势群体排查结论与部署频次..."></textarea></div>
                   <div><span class="lbl">平等权与非歧视偏差测试结论</span><textarea class="inp" rows="2" x-model="review.fria_fairness_bias" placeholder="填写训练数据代表性评估、不同群体误拒率/误判率偏差测试结果..."></textarea></div>
                   <div><span class="lbl">人工监督与一键中止机制（Art. 14）</span><textarea class="inp" rows="2" x-model="review.fria_human_oversight" placeholder="填写操作员人工复核 SOP、覆写权限与 Kill-Switch 演练记录..."></textarea></div>
                 </div>
 
                 <div x-show="result.report.threshold.important_data_assessment_required" class="item border-slate-300">
-                  <div class="font-semibold text-[12px] text-slate-900">4.2 重要数据 / CIIO 安全评估（DSL Art. 30 / 网数条例 Art. 31 已自动激活）</div>
+                  <div class="font-semibold text-[12px] text-slate-900">4.2 重要数据与 CIIO 风险评估（DSL Art. 30 / 网数条例 Art. 31、33 已自动激活）</div>
                   <div><span class="lbl">国家安全、经济运行与公共利益影响分析</span><textarea class="inp" rows="2" x-model="review.important_data_impact" placeholder="分析重要/核心数据共享、委托处理或出境对国家安全与公共利益的潜在影响..."></textarea></div>
                   <div><span class="lbl">年度主管部门报送 / 出境安全评估回执编号</span><input class="inp" x-model="review.important_data_filing_ref" placeholder="填写备案编号、批复文号或年度报送排期"></div>
                 </div>
@@ -903,7 +910,7 @@
           </div>
 
           <div class="panel overflow-hidden">
-            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">不可篡改操作审计日志（最近 20 条）</div>
+            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">篡改可检测操作审计日志（SHA-256 哈希链，最近 20 条）</div>
             <div class="overflow-x-auto">
               <table class="w-full">
                 <thead><tr><th class="th">ID</th><th class="th">操作人</th><th class="th">动作</th><th class="th">哈希指纹</th><th class="th">时间</th></tr></thead>
@@ -934,7 +941,7 @@
         <button class="text-zinc-400 hover:text-zinc-800 text-[13px]" @click="loginModal=false">关闭</button>
       </div>
       <div class="text-[12px] text-zinc-500">
-        内置演示账号（口令以 scrypt 加盐哈希存储，登录后自动启用本地加密存档与看板）：
+        内置演示账号（仅限本机开发演示，生产环境须禁用或更改默认口令；以 scrypt 加盐哈希存储）：
         <div class="flex gap-2 mt-2">
           <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('dpo', 'dpo123')">填入 DPO/CCO 账号</button>
           <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('reporter', 'reporter123')">填入业务填报人账号</button>

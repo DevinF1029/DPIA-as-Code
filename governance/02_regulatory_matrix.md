@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart LR
-    DF["单一事实来源<br/>dataflow.yaml"] --> C1["敏感数据与分类分级<br/>GDPR Art.9 / PIPL Art.28 / DSL Art.21 / 网数条例 Art.29"]
+    DF["单一事实来源<br/>dataflow.yaml"] --> C1["敏感数据与分类分级<br/>GDPR Art.9 / PIPL Art.28 / DSL Art.21 / 网数条例 Art.29,31,33"]
     DF --> C2["AI 与自动化决策<br/>GDPR Art.22 / PIPL Art.24 / EU AI Act Art.5,6,14,27"]
     DF --> C3["跨境与第三方流动<br/>GDPR Ch.V / PIPL Art.38-40 / CSL Art.37 / 跨境新规"]
     DF --> C4["强制影响评估与台账<br/>GDPR Art.30,35 / PIPL Art.55-56 / DSL Art.30 / FRIA"]
@@ -63,12 +63,12 @@ flowchart LR
 | 规则 ID | EU AI Act 条款 | 风险分级与合规要求 | `dataflow.yaml` 观测字段 | 门禁与控制映射 | 审计留痕证据 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `AIA-ART05-PROH` | Art. 5 | **禁止类 AI 实践（红线 `RL-01`）**：社会评分、无差别抓取人脸建库、职场/教育情绪识别、潜意识操纵、基于生物特征推断敏感属性 | `ai_system.prohibited_practices`（待模型扩展） | **Hard Block（不可豁免）** | 法务红线排除声明 |
-| `AIA-ART06-HRAI` | Art. 6 & Annex III | **高风险 AI 判定**：远程生物识别/分类、信用评分与信贷资格评估、招聘与人事考核、关键基础设施、教育/执法/基本公共服务准入 | `ai_system.risk_tier == "high_risk"` 或 Process 命中 `biometric_identification` / `scoring` + `prevents_rights_or_service` | 触发 **高风险 AI 控制集 + FRIA** | 高风险 AI 分类定级备忘录 |
+| `AIA-ART06-HRAI` | Art. 6 & Annex III | **高风险 AI 判定**：远程生物识别/分类、信用评分与信贷资格评估、招聘与人事考核、关键基础设施、教育/执法/基本公共服务准入 | `ai_system.risk_tier == "high_risk"` 或 Process 命中 `biometric_identification` / `scoring` + `prevents_rights_or_service` | 触发 **高风险 AI 控制集（Art. 9/14）** | 高风险 AI 分类定级备忘录 |
 | `AIA-ART09-RMS` | Art. 9 | **AI 风险管理体系**：全生命周期持续识别、评估、测试并缓解可预见的 AI 风险与滥用风险 | 评估报告生命周期状态与测试记录 | `PC-AI-03` | AI 风险登记册、红队/对抗测试报告 |
 | `AIA-ART10-DATA` | Art. 10 | **训练/验证/测试数据治理**：数据来源合法性、代表性、偏差（Bias）检测与缓解 | `processes[].operations` (`ai_training`), `data_assets[]` | `PC-AI-04`, `PC-DAT-01` | 数据集卡片（Data Card）、偏差评估报告 |
 | `AIA-ART13-TRNS` | Art. 13 & Art. 50 | **透明度与告知义务**：向部署者提供技术说明书；向自然人明确告知正在与 AI 交互或内容为 AI 生成 | `entities[].notice_provided`, `ai_system.transparency_notice` | `PC-GOV-03`, `PC-AI-02` | 模型卡片（Model Card）、AI 交互告知截图 |
 | `AIA-ART14-HOV` | Art. 14 | **有效人工监督（Human Oversight）**：防止自动化偏见，确保操作员能理解、干预或一键中止 AI 输出 | `processes[].human_review_available` | `PC-AI-01` | 人工接管 SOP、Kill-Switch 演练记录 |
-| `AIA-ART27-FRIA` | Art. 27 | **基本权利影响评估（FRIA）**：部署高风险 AI（尤其金融信贷、保险、公共服务等领域）前，评估对平等权、非歧视权、隐私权的影响，并可与 GDPR DPIA 合并实施 | 高风险 AI 触发标志 | 联动 **综合影响评估报告（DPIA+FRIA）** | 经签批的 FRIA 章节及监管通知留存（如适用） |
+| `AIA-ART27-FRIA` | Art. 27(1) | **基本权利影响评估（FRIA — 限定部署者范围）**：仅公法机构、提供公共服务的私营实体（不含 Annex III 第 2 项关键基础设施）及 Annex III 第 **5(b) 信用评分 / 5(c) 人寿健康险定价** 部署者须在部署前开展，可与 GDPR DPIA 合并实施 | `ai_system.deployer_type`, `ai_system.annex_iii_point` | 按适用主体/场景联动 **FRIA 评估章节** | 经签批的 FRIA 章节及监管通知留存（如适用） |
 
 ---
 
@@ -95,9 +95,10 @@ flowchart LR
 | 规则 ID | 条例条款 | 治理与合规核心要求 | `dataflow.yaml` 观测字段 | 关联控制编号 | 审计留痕证据 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `CIIO-ART17-CHG` | **CIIO 条例** 第 17/19 条 | CIIO 须每年至少开展一次安全检测与风险评估；发生重大架构变更或采购可能影响国家安全的网络产品/服务时须提前开展安全评估/网络安全审查 | `metadata.is_ciio`, PR 架构 Diff 变更 | `PC-GOV-06`, `PC-XBD-03` | CIIO 年度测评报告、重大变更安全评估记录 |
-| `NDSR-ART28-10M` | **网数条例** 第 28 条 | 处理 **1000 万人以上** 个人信息的网络数据处理者，须参照重要数据处理者履行责任人指定、机构设立及高标准安全保护义务 | `metadata.estimated_subjects >= 10_000_000` | `PC-GOV-06` | 数据安全负责人任命书、管理机构章程 |
-| `NDSR-ART29-IMP` | **网数条例** 第 29 条 | 须参照行业目录与 **GB/T 43697** 识别申报重要数据，并在重要数据提供、委托处理或共同处理前开展风险评估 | `data_assets[].data_classification == "important"` + 第三方/共享流 | `PC-DAT-02`, `PC-XBD-03` | 重要数据申报记录、共享前风险评估报告 |
-| `NDSR-ART31-ANN` | **网数条例** 第 31 条 | 重要数据处理者每年须对网络数据处理活动开展风险评估，并向省级以上有关主管部门报送 | 重要数据年度重评周期（365 天） | `PC-GOV-06` | 年度风险评估报告及主管部门报送凭证 |
+| `NDSR-ART28-10M` | **网数条例** 第 28 条 | 处理 **1000 万人以上** 个人信息的网络数据处理者，须遵守本条例第 30 条（安全负责人与管理机构）、第 32 条（重大变动处置报告）对重要数据处理者作出的规定 | `metadata.estimated_subjects >= 10_000_000` | `PC-GOV-06` | 数据安全负责人任命书、管理机构章程 |
+| `NDSR-ART29-CAT` | **网数条例** 第 29 条 | 参照地区与行业重要数据目录及 **GB/T 43697** 识别并申报重要数据，落实重点保护与标签标识 | `data_assets[].data_classification == "important"` | `PC-DAT-02` | 重要数据目录识别与主管部门申报记录 |
+| `NDSR-ART31-SHARING` | **网数条例** 第 31 条 | 提供、委托处理、共同处理重要数据前，应当开展风险评估（履行法定职责或法定义务除外） | `data_assets[].data_classification` ∈ `[important, core]` + 第三方/共享流 | `PC-XBD-03`, `PC-GOV-06` | 重要数据提供/委托处理前风险评估报告 |
+| `NDSR-ART33-ANN` | **网数条例** 第 33 条 | 重要数据处理者应当**每年度**对网络数据处理活动开展风险评估，并向省级以上有关主管部门报送风险评估报告 | 重要数据年度重评周期（365 天） | `PC-GOV-06` | 年度风险评估报告及主管部门报送回执 |
 | `NDSR-ART35-XBD` | **网数条例** 第 35–39 条 | 与《促进和规范数据跨境流动规定》衔接：明确豁免情形（如订立履行个人合同必需、跨境人力资源管理、紧急情况）与不得超出申报目的/范围出境的要求 | 跨境流 `transfer_mechanism`、`purposes` 一致性 | `PC-XBD-01`, `PC-XBD-02` | 出境合规路径自评表、出境数据流量审计日志 |
 | `NDSR-AI-GEN` | **网数条例** 自动化采集与生成式 AI 衔接 | 使用自动化工具采集数据不得违法侵入或干扰正常服务；提供生成式 AI 服务须加强训练数据与生成内容安全管理 | `processes[].operations` (`ai_training`) | `PC-AI-03`, `PC-AI-04` | 训练语料合法来源证明、算法/大模型备案号 |
 
