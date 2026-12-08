@@ -17,6 +17,8 @@ from dpia_as_code.models.enums import (
     PIPL_SENSITIVE_CATEGORIES,
     THIRD_PARTY_ROLES,
     VULNERABLE_DATA_SUBJECTS,
+    AIAnnexIIIPoint,
+    AIDeployerType,
     AIRiskTier,
     DataCategory,
     DataClassification,
@@ -105,6 +107,19 @@ class AISystemDeclaration(StrictBaseModel):
     risk_tier: AIRiskTier = Field(
         default=AIRiskTier.MINIMAL,
         description="Declared EU AI Act risk tier (none/minimal/limited/high_risk/prohibited).",
+    )
+    deployer_type: AIDeployerType = Field(
+        default=AIDeployerType.PRIVATE_GENERAL,
+        description=(
+            "EU AI Act Art. 27(1) deployer category (private_general/public_body/private_public_service)."
+        ),
+    )
+    annex_iii_point: AIAnnexIIIPoint | None = Field(
+        default=None,
+        description=(
+            "EU AI Act Annex III use-case category (e.g., 5b_credit_scoring, 5c_life_health_insurance, "
+            "2_critical_infrastructure) used to precisely scope Art. 27(1) FRIA applicability."
+        ),
     )
     prohibited_practices: list[ProhibitedAIPractice] = Field(
         default_factory=list,

@@ -10,7 +10,7 @@
 
 > **Governance First, Automated by Code（治理体系为本，工程代码为用）**
 >
-> 基于架构声明文件（`dataflow.yaml`）的自动化 **DPIA / PIPL PIA / EU AI Act FRIA / 中国重要数据评估** 与 **LINDDUN 隐私威胁建模** 引擎，提供 **CI/CD 合并门禁** 与面向非技术人员的 **交互式 Web 合规评估工作台**。
+> 基于架构声明文件（`dataflow.yaml`）的自动化 **DPIA / PIPL PIA / EU AI Act FRIA / 中国重要数据风险评估** 与 **LINDDUN 隐私威胁建模** 引擎，提供 **CI/CD 合并门禁** 与面向非技术人员的 **交互式 Web 合规评估工作台**。
 
 ![DPIA-as-Code Cover](docs/images/social_preview.jpg)
 
@@ -35,11 +35,11 @@ flowchart TB
 
 ### 核心能力
 
-* **一次建图，多法域映射（Assess Once, Comply Many）**：原生覆盖 **GDPR**（WP29 9 项标准 + Art. 30 RoPA）、**EU AI Act**（Art. 5 禁止类红线 + Art. 27 FRIA）、**中国“三法两条例”**（CSL / DSL / PIPL 第 55 条 / CIIO / 《网络数据安全管理条例》），内置**跨法域冲突校验**（如在中国 PIPL 下误用 GDPR `legitimate_interests` 直接阻断）。
+* **一次建图，多法域映射（Assess Once, Comply Many）**：原生覆盖 **GDPR**（WP29 9 项标准 + Art. 30 RoPA）、**EU AI Act**（Art. 5 禁止类红线 + Art. 27(1) 限定主体/场景 FRIA）、**中国“三法两条例”**（CSL / DSL / PIPL 第 55 条 / CIIO / 《网络数据安全管理条例》第 28–33 条），内置**跨法域冲突校验**（如在中国 PIPL 下误用 GDPR `legitimate_interests` 直接阻断）。
 * **法定红线零容忍 + 限时风险豁免（Risk Waiver）**：命中 `RL-01`..`RL-05` 强制 `BLOCK` 且严禁豁免；非红线高风险可走带**硬性到期日**的 `RiskWaiver`（High ≤ 90 天 / Critical ≤ 30 天），到期后自动恢复阻断。
 * **防“纸面洗绿”的透明成熟度折减**：`planned` 控制折减系数为 `0`（不降分），仅 `implemented`（降 1 档）与附带审计证据的 `verified` 控制可实质降低残余风险；固有风险达到 `CRITICAL` 时强制要求 `dpo_signoff.approved: true`。
-* **通用数据安全 GRC 为本 + 金融银保可插拔规则包**：内置独立行业规则包 [rules/cn_financial_nfra.yaml](rules/cn_financial_nfra.yaml)（对标《银行保险机构数据安全管理办法》金规〔2024〕24号、JR/T 0197 `L1`–`L5` 五级分类与偿二代 SARMRA 外包要求），支持中国境内 `banking / insurance / fintech` 系统自动挂载、漏定级 `WARN` 提示与 `L5` 极敏数据 CCO/DPO 签批联动。
-* **面向非程序员的交互式 Web 工作台、加密归档与治理总览看板**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批，导出审计报告（Markdown / PDF）、整改台账（CSV）与 `dataflow.yaml`；登录后还可将评估快照以 **Fernet（AES-128-CBC + HMAC-SHA256）** 加密存入本地 SQLite（`data/dpia.db`），并在**治理总览看板**跟踪跨系统整改闭环、15 天内风险豁免到期预警及 **SHA-256 防篡改审计日志哈希链**。
+* **通用数据安全 GRC 为本 + 金融银保可插拔规则包**：内置独立行业规则包 [rules/cn_financial_nfra.yaml](rules/cn_financial_nfra.yaml)（对标《银行保险机构数据安全管理办法》金规〔2024〕24号与 JR/T 0197 `L1`–`L5` 五级分类，并参考保险业偿二代 SARMRA 外包风险管理实践），支持中国境内 `banking / insurance / fintech` 系统自动挂载、漏定级 `WARN` 提示与 `L5` 极敏数据 CCO/DPO 签批联动。
+* **面向非程序员的交互式 Web 工作台、加密归档与治理总览看板**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批，导出审计报告（Markdown / PDF）、整改台账（CSV）与 `dataflow.yaml`；登录后还可将评估快照以 **Fernet（AES-128-CBC + HMAC-SHA256，本地演示及轻量级保护）** 加密存入本地 SQLite（`data/dpia.db`），并在**治理总览看板**跟踪跨系统整改闭环、15 天内风险豁免到期预警及 **SHA-256 篡改可检测审计日志哈希链**（面向金融/CIIO 等保三级生产环境时，需将加密组件替换为国密 SM4 / AES-256-GCM 与企业 KMS/WORM 归档）。
 
 ### 工程与技术架构概览
 
@@ -50,14 +50,14 @@ flowchart LR
     CLI["dpia CLI / CI Gate"] --> CORE["无状态核心引擎 (models -> rules_loader -> engines -> reporter)"]
     SPA["零构建 Web 前端 (Alpine.js + Mermaid)"] --> API["FastAPI 应用工厂 (web/api.py)"]
     API --> CORE
-    API --> AUTH["认证与防篡改审计链 (scrypt + HMAC Token + SHA-256 Chain)"]
-    API --> STORE["SQLite 混合仓储 (sqlite_repo.py + Fernet 字段加密)"]
+    API --> AUTH["认证与篡改可检测审计链 (scrypt + HMAC Token + SHA-256 Chain)"]
+    API --> STORE["SQLite 混合仓储 (sqlite_repo.py + 本地轻量 Fernet 加密)"]
     CONF["配置与路径中心 (paths.py + config.py / DPIA_*)"] --> CLI
     CONF --> API
 ```
 
 * **无状态与有状态解耦**：`assess_dataflow()` 纯内存确定性执行，CI/CD 门禁零外部依赖；只有使用登录、归档、整改追踪与治理看板时才读写本地数据库与加密原语。
-* **双重密码学防线**：`security/crypto.py`（Fernet 静态字段加密与规范 SHA-256 摘要）+ `security/auth.py`（`scrypt` 口令散列、HMAC-SHA256 无状态会话与 SHA-256 哈希链审计轨迹）。
+* **双重密码学防线（本地工作台级安全边界）**：`security/crypto.py`（Fernet AES-128-CBC 静态字段加密与规范 SHA-256 摘要）+ `security/auth.py`（`scrypt` 口令散列、HMAC-SHA256 无状态会话与 SHA-256 **篡改可检测**哈希链；生产金融/CIIO 环境需替换为 SM4/AES-256-GCM、KMS 及外部 WORM 锚定）。
 
 ### 界面预览与门禁效果
 
@@ -111,7 +111,7 @@ python -m uvicorn --app-dir src dpia_as_code.web.api:app --host 127.0.0.1 --port
 ### 登录存档与治理总览看板
 
 * 无需登录即可在 **评估工作台** 试算风险、模拟控制变化、导入/导出 `dataflow.yaml` 及打印 PDF。
-* 若需**保存加密评估存档**、更新跨系统**待闭环整改台账**或切换至 **治理总览看板**，点击右上角 **登录存档**，可使用首次启动自动初始化的本地演示账号（也支持页面内一键填充）：
+* 若需**保存加密评估存档**、更新跨系统**待闭环整改台账**或切换至 **治理总览看板**，点击右上角 **登录存档**，可使用首次启动自动初始化的本地演示账号（**仅限本机开发演示，生产部署前请禁用或修改默认口令**）：
   * `dpo / dpo123`（数据保护官 / 首席合规官）
   * `reporter / reporter123`（业务/研发填报人）
 * 所有存档均加密保存在本地 `data/dpia.db` 中（已被 `.gitignore` 忽略），首次未配置环境变量密钥时会自动生成并持久化至 `data/.local_secrets.json`。

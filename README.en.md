@@ -10,7 +10,7 @@
 
 > **Governance First, Automated by Code**
 >
-> Architecture-driven **DPIA / PIPL PIA / EU AI Act FRIA / China Important Data Assessment** & **LINDDUN privacy threat modeling** from a single `dataflow.yaml` — generating audit-ready reports, remediation CSVs, CI/CD PR merge gates, and a no-code interactive Web Workbench for DPOs and legal teams.
+> Architecture-driven **DPIA / PIPL PIA / EU AI Act FRIA / China Important Data Risk Assessment** & **LINDDUN privacy threat modeling** from a single `dataflow.yaml` — generating audit-ready reports, remediation CSVs, CI/CD PR merge gates, and a no-code interactive Web Workbench for DPOs and legal teams.
 
 ![DPIA-as-Code Cover](docs/images/social_preview.jpg)
 
@@ -47,7 +47,7 @@ In privacy and AI governance, legal teams maintain static policies in wikis whil
 - **Assess Once, Comply Many**: Covers **GDPR** (WP29 9 criteria + Art. 30 RoPA), **EU AI Act** (Art. 5 prohibited practices + Art. 27 FRIA), and **China Cybersecurity / Data Security / PIPL / NDSR** (including CIIO & Important Data triggers), with cross-jurisdiction conflict detection (e.g., blocking GDPR `legitimate_interests` under China PIPL).
 - **Zero-Tolerance Red Lines + Time-Bounded Risk Waivers**: `RL-01`..`RL-05` always `BLOCK` and cannot be waived. Non-red-line high risks can use a hard-expiring `RiskWaiver` (High ≤ 90 days / Critical ≤ 30 days) that automatically re-blocks upon expiration.
 - **Anti-Greenwashing Maturity Reduction**: `planned` controls receive `0` risk reduction; only `implemented` (-1 tier) and `verified` (with audit evidence) reduce residual risk. `CRITICAL` inherent risk requires `dpo_signoff.approved: true`.
-- **No-Code Web Workbench, Encrypted Persistence & Governance Dashboard**: DPOs and business owners can model systems step-by-step, run What-if control simulations, complete substantive reviews & sign-offs in the dynamic DPIA sheet, and export audit reports (Markdown / PDF), remediation CSVs, or `dataflow.yaml`. Authenticated users (`dpo / dpo123`, `reporter / reporter123`) can archive Fernet-encrypted snapshots into SQLite (`data/dpia.db`), track cross-system remediations, monitor expiring waivers, and verify the SHA-256 tamper-evident audit hash chain in the **Governance Dashboard**.
+- **No-Code Web Workbench, Local Encrypted Persistence & Governance Dashboard**: DPOs and business owners can model systems step-by-step, run What-if control simulations, complete substantive reviews & sign-offs in the dynamic DPIA sheet, and export audit reports (Markdown / PDF), remediation CSVs, or `dataflow.yaml`. Authenticated demo users (**local-dev only** — change/disable `dpo / dpo123` and `reporter / reporter123` in production) can archive Fernet-encrypted (`AES-128-CBC + HMAC-SHA256`, local lightweight storage; replace with `SM4`/`AES-256-GCM` + KMS for financial/CIIO production) snapshots into SQLite (`data/dpia.db`), track cross-system remediations, monitor expiring waivers, and verify the SHA-256 **tamper-evident** audit hash chain in the **Governance Dashboard**.
 
 ### Engineering & Technical Architecture
 

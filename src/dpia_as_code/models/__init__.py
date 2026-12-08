@@ -37,6 +37,8 @@ from dpia_as_code.models.enums import (
     PIPL_SENSITIVE_CATEGORIES,
     THIRD_PARTY_ROLES,
     VULNERABLE_DATA_SUBJECTS,
+    AIAnnexIIIPoint,
+    AIDeployerType,
     AIRiskTier,
     DataCategory,
     DataClassification,
@@ -91,6 +93,8 @@ __all__ = [  # noqa: RUF022
     "TriggeredCriterion",
     "WaiverEvaluation",
     # Enums & taxonomy sets
+    "AIAnnexIIIPoint",
+    "AIDeployerType",
     "AIRiskTier",
     "DataCategory",
     "DataClassification",

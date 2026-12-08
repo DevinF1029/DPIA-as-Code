@@ -43,7 +43,15 @@ function starterSpec() {
 }
 
 function defaultAiSystem() {
-  return { is_ai_system: true, risk_tier: 'minimal', prohibited_practices: [], transparency_notice: false, model_card_ref: '' };
+  return {
+    is_ai_system: true,
+    risk_tier: 'minimal',
+    deployer_type: 'private_general',
+    annex_iii_point: '',
+    prohibited_practices: [],
+    transparency_notice: false,
+    model_card_ref: '',
+  };
 }
 
 function defaultSignoff() {
@@ -82,6 +90,7 @@ function normalizeSpec(raw) {
   m.is_ciio = !!m.is_ciio;
   m._ai_enabled = !!m.ai_system;
   m.ai_system = { ...defaultAiSystem(), ...(m.ai_system || {}) };
+  m.ai_system.annex_iii_point = m.ai_system.annex_iii_point || '';
   m._signoff_enabled = !!m.dpo_signoff;
   m.dpo_signoff = { ...defaultSignoff(), ...(m.dpo_signoff || {}) };
   m.estimated_subjects = m.estimated_subjects ?? '';

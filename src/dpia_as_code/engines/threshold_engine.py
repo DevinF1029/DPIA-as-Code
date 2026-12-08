@@ -7,9 +7,12 @@ so regulatory metadata stays decoupled from Python evaluation logic.
 from __future__ import annotations
 
 from dpia_as_code.models import (
+    AIAnnexIIIPoint,
+    AIDeployerType,
     AIRiskTier,
     DataFlowModel,
     FinancialDataLevel,
+    IndustrySector,
     Jurisdiction,
     JurisdictionThresholdResult,
     LawfulBasis,
@@ -166,6 +169,44 @@ def evaluate_red_lines(model: DataFlowModel, bundle: RulePackBundle) -> list[Red
     return violations
 
 
+def _detect_high_risk_ai(model: DataFlowModel) -> tuple[bool, list[str]]:
+    """Return whether EU AI Act Art. 6 / Annex III high-risk AI obligations apply."""
+    ai = model.metadata.ai_system
+    if ai and ai.risk_tier == AIRiskTier.HIGH_RISK:
+        return True, ["metadata.ai_system"]
+    hits = [
+        p.id
+        for p in model.processes
+        if ProcessingOperation.BIOMETRIC_IDENTIFICATION in p.operations
+        or (
+            ProcessingOperation.SCORING in p.operations
+            and p.prevents_rights_or_service
+        )
+    ]
+    return bool(hits), hits
+
+
+def _resolve_effective_annex_iii_point(model: DataFlowModel) -> AIAnnexIIIPoint | None:
+    """Resolve explicit Annex III point, or infer 5(b)/5(c) for CN/EU financial scoring."""
+    ai = model.metadata.ai_system
+    if ai and ai.annex_iii_point is not None:
+        return None if ai.annex_iii_point == AIAnnexIIIPoint.NONE else ai.annex_iii_point
+
+    has_scoring_or_adm = any(
+        ProcessingOperation.SCORING in p.operations
+        or ProcessingOperation.AUTOMATED_DECISION_MAKING in p.operations
+        for p in model.processes
+    )
+    if has_scoring_or_adm and model.metadata.industry_sector in (
+        IndustrySector.BANKING,
+        IndustrySector.FINTECH,
+    ):
+        return AIAnnexIIIPoint.CREDITWORTHINESS_5B
+    if has_scoring_or_adm and model.metadata.industry_sector == IndustrySector.INSURANCE:
+        return AIAnnexIIIPoint.INSURANCE_LIFE_HEALTH_5C
+    return None
+
+
 def _evaluate_threshold_condition(
     condition_key: str,
     model: DataFlowModel,
@@ -312,28 +353,53 @@ def _evaluate_threshold_condition(
         return _evaluate_red_line_condition("ai_prohibited_practice", model)
 
     if condition_key == "ai_high_risk_or_biometric_credit":
-        ai = model.metadata.ai_system
-        if ai and ai.risk_tier == AIRiskTier.HIGH_RISK:
+        is_hrai, hits = _detect_high_risk_ai(model)
+        if not is_hrai:
+            return False, "", []
+        if hits == ["metadata.ai_system"]:
             return (
                 True,
-                "系统声明为 EU AI Act 高风险 AI（high_risk），强制触发基本权利影响评估（FRIA）。",
-                ["metadata.ai_system"],
-            )
-        hits = [
-            p.id
-            for p in model.processes
-            if ProcessingOperation.BIOMETRIC_IDENTIFICATION in p.operations
-            or (
-                ProcessingOperation.SCORING in p.operations
-                and p.prevents_rights_or_service
-            )
-        ]
-        if hits:
-            return (
-                True,
-                f"处理节点 {hits} 涉及远程生物识别或影响服务准入的信用/风险打分（对应 EU AI Act Annex III 高风险场景）。",
+                "系统声明为 EU AI Act 高风险 AI（high_risk），适用高风险 AI 合规要求（Art. 6/9/14；是否触发 Art. 27 FRIA 另依部署主体与 Annex III 场景判定）。",
                 hits,
             )
+        return (
+            True,
+            f"处理节点 {hits} 涉及远程生物识别或影响服务准入的信用/风险打分（对应 EU AI Act Annex III 高风险场景）。",
+            hits,
+        )
+
+    if condition_key == "ai_fria_deployer_scope":
+        is_hrai, hits = _detect_high_risk_ai(model)
+        if not is_hrai:
+            return False, "", []
+        ai = model.metadata.ai_system
+        deployer_type = ai.deployer_type if ai else AIDeployerType.PRIVATE_GENERAL
+        annex_point = _resolve_effective_annex_iii_point(model)
+
+        # EU AI Act Art. 27(1) explicitly excludes Annex III point 2 (critical infrastructure)
+        if annex_point == AIAnnexIIIPoint.CRITICAL_INFRA_2:
+            return False, "", []
+
+        if deployer_type in (
+            AIDeployerType.PUBLIC_BODY,
+            AIDeployerType.PRIVATE_PUBLIC_SERVICE,
+        ):
+            return (
+                True,
+                f"部署主体属于 {deployer_type.value} 且部署 Annex III 高风险 AI，依 EU AI Act Art. 27(1) 强制开展 FRIA。",
+                sorted(set(hits + ["metadata.ai_system.deployer_type"])),
+            )
+
+        if annex_point in (
+            AIAnnexIIIPoint.CREDITWORTHINESS_5B,
+            AIAnnexIIIPoint.INSURANCE_LIFE_HEALTH_5C,
+        ):
+            return (
+                True,
+                f"高风险 AI 属于 Annex III {annex_point.value}（信用评估或人寿/健康险定价），依 EU AI Act Art. 27(1) 私营部署者亦须强制开展 FRIA。",
+                sorted(set(hits + ["metadata.ai_system.annex_iii_point"])),
+            )
+
         return False, "", []
 
     if condition_key == "ai_missing_transparency_notice":
@@ -350,7 +416,7 @@ def _evaluate_threshold_condition(
         hits = [a.id for a in model.data_assets if a.is_important_or_core]
         return (
             bool(hits),
-            f"数据资产 {hits} 属于中国 DSL/GB/T 43697 定义的重要数据或核心数据，须开展年度风险评估。",
+            f"数据资产 {hits} 属于中国 DSL 第 21/30 条及《网络数据安全管理条例》第 31、33 条规范的重要数据或核心数据，须开展重要数据风险评估并按年度报送。",
             hits,
         )
 
@@ -569,8 +635,9 @@ def evaluate_thresholds(model: DataFlowModel, bundle: RulePackBundle) -> Thresho
             ai_decl = model.metadata.ai_system
             if ai_decl and ai_decl.fria_required_override is not None:
                 fria_required = ai_decl.fria_required_override
-            elif any(c.rule_id == "AIA-ART06-HRAI" for c in triggered):
+            elif any(c.rule_id == "AIA-ART27-FRIA" for c in triggered):
                 fria_required = True
+            if any(c.rule_id in ("AIA-ART06-HRAI", "AIA-ART27-FRIA") for c in triggered):
                 any_dpia_required = True
         if jurisdiction == Jurisdiction.CN_DSL_NDSR and required:
             important_data_required = True

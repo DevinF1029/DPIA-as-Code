@@ -18,25 +18,25 @@ threshold_pack:
   criteria:
     - rule_id: NFRA-2024-CLS-L4L5
       title: "High/Extreme Sensitivity Financial or Underwriting Data (JR/T 0197 L4/L5)"
-      legal_reference: "NFRA Order [2024] No. 24 Art. 14-18; JR/T 0197-2020"
+      legal_reference: "NFRA Order [2024] No. 24 Art. 16-19; JR/T 0197-2020"
       condition_key: "fin_has_l4_or_l5_data"
       related_controls: [PC-DAT-02, PC-ENC-02, PC-ACC-01]
 
     - rule_id: NFRA-2024-OUTSOURCE
       title: "Financial Third-Party Outsourcing, Credit Bureau, Hospital or Broker Data Sharing"
-      legal_reference: "NFRA Order [2024] No. 24 Art. 37-42; C-ROSS II (SARMRA)"
+      legal_reference: "NFRA Order [2024] No. 24 Art. 28-30 & Art. 73"
       condition_key: "fin_has_external_sensitive_sharing"
       related_controls: [PC-XBD-03, PC-DAT-04, PC-ACC-02]
 
     - rule_id: NFRA-2024-AI-MODEL
       title: "Automated Credit Scoring, Insurance Underwriting or Claims Anti-Fraud Model"
-      legal_reference: "NFRA Order [2024] No. 24 Art. 28 & Art. 33; JR/T 0171"
+      legal_reference: "NFRA Order [2024] No. 24 Art. 50-52; JR/T 0171"
       condition_key: "fin_has_automated_scoring_or_underwriting"
       related_controls: [PC-AI-01, PC-AI-02, PC-AI-03]
 
     - rule_id: NFRA-2024-XBD-STRICT
       title: "Cross-Border Transfer of Personal Financial or L3+ Sector Data"
-      legal_reference: "NFRA Order [2024] No. 24 Art. 50-52; JR/T 0171"
+      legal_reference: "NFRA Order [2024] No. 24 Art. 36 & Art. 73; JR/T 0171"
       condition_key: "fin_has_cross_border_flow"
       related_controls: [PC-XBD-02, PC-GOV-06]
 

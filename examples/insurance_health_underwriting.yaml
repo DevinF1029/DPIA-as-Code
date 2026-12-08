@@ -26,6 +26,8 @@ metadata:
   ai_system:
     is_ai_system: true
     risk_tier: high_risk
+    deployer_type: private_general
+    annex_iii_point: 5c_life_health_insurance
     prohibited_practices: []
     transparency_notice: true
     model_card_ref: docs/model_cards/health_underwriting_v2.md

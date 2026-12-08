@@ -3,6 +3,35 @@
   "$id": "https://dpia-as-code.dev/schemas/v1.0/dataflow.schema.json",
   "title": "DPIA-as-Code DataFlow Specification (v1.0)",
   "$defs": {
+    "AIAnnexIIIPoint": {
+      "description": "EU AI Act Annex III high-risk AI use-case categories (for Art. 27 scoping).",
+      "enum": [
+        "none",
+        "1_biometrics",
+        "2_critical_infrastructure",
+        "3_education_vocational",
+        "4_employment_hr",
+        "5a_essential_public_services_benefits",
+        "5b_credit_scoring",
+        "5c_life_health_insurance",
+        "5d_emergency_services",
+        "6_law_enforcement",
+        "7_migration_asylum_border",
+        "8_justice_democracy"
+      ],
+      "title": "AIAnnexIIIPoint",
+      "type": "string"
+    },
+    "AIDeployerType": {
+      "description": "Deployer entity category under EU AI Act Art. 27(1) FRIA scoping.",
+      "enum": [
+        "private_general",
+        "public_body",
+        "private_public_service"
+      ],
+      "title": "AIDeployerType",
+      "type": "string"
+    },
     "AIRiskTier": {
       "description": "EU AI Act (EU 2024/1689) risk classification tiers.",
       "enum": [
@@ -29,6 +58,23 @@
           "$ref": "#/$defs/AIRiskTier",
           "default": "minimal",
           "description": "Declared EU AI Act risk tier (none/minimal/limited/high_risk/prohibited)."
+        },
+        "deployer_type": {
+          "$ref": "#/$defs/AIDeployerType",
+          "default": "private_general",
+          "description": "EU AI Act Art. 27(1) deployer category (private_general/public_body/private_public_service)."
+        },
+        "annex_iii_point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AIAnnexIIIPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "EU AI Act Annex III use-case category (e.g., 5b_credit_scoring, 5c_life_health_insurance, 2_critical_infrastructure) used to precisely scope Art. 27(1) FRIA applicability."
         },
         "prohibited_practices": {
           "description": "EU AI Act Art. 5 prohibited AI practices present in this system. Any non-empty value triggers Hard Block red line RL-01.",

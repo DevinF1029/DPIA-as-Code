@@ -1,6 +1,6 @@
 # 综合隐私、数据安全与 AI 影响评估报告（Unified DPIA / PIA / FRIA Report）
 
-> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261122-CROSS-BORDER-FAC` ｜ **生成时间**：`2026-11-22 15:46:31 UTC`
+> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261208-CROSS-BORDER-FAC` ｜ **生成时间**：`2026-12-08 01:54:20 UTC`
 > **法定归档提示**：本报告及支撑证据须保存至少 **3 年**（重要数据及涉监管报送项目不少于 5 年）。
 
 ---
@@ -14,11 +14,11 @@
 | **业务负责人 (BO)** | 待填写 |
 | **行业板块 / CIIO 标识** | `general` ｜ CIIO：`否` |
 | **适用法域** | GDPR, PIPL |
-| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`未触发` ｜ 重要数据评估：`未触发` |
+| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`未触发` ｜ 重要数据风险评估：`未触发` ｜ 银保金融评估：`未触发` |
 | **DPO / 合规联络人** | `dpo@fintech-example.com` |
 | **固有最高风险 → 残余最高风险** | `CRITICAL (16)` → `CRITICAL (16)` |
 | **CI/CD 门禁结论** | **BLOCK（阻断合并）** (Exit Code: `1`) |
-| **建议下次复评日期** | `2027-02-20` |
+| **建议下次复评日期** | `2027-03-08` |
 
 ### 门禁决策说明
 * [红线阻断 RL-03] Unlawful Cross-Border Transfer of Important, CIIO, or Personal Data：跨境流 'flow_kyc_to_sg_ai' 未配置任何法定跨境机制（transfer_mechanism=none）。
@@ -100,6 +100,11 @@ flowchart LR
 1. **合法性基础适格性论证**：<请确认所选合法性基础覆盖所有适用法域，且未在中国业务中误用 GDPR 合法利益>
 2. **最小必要与比例性论证**：<请论证采集敏感字段/生物识别/金融数据的不可替代性及已评估的低侵入替代方案>
 3. **数据主体权利保障机制**：<请说明告知、撤回同意、查询删除、关闭个性化与人工申诉的 SLA 与操作路径>
+---
+
+## 五、 专项影响评估（按适用法域与场景按需展开）
+
+> **适用性说明（N/A）**：经引擎核验，本系统未命中 EU AI Act Art. 27(1) FRIA 适用主体/场景、中国重要数据/CIIO 风险评估阈值或银保金融专项评估条件，本章不适用。
 
 ---
 
@@ -123,13 +128,13 @@ flowchart LR
 
 | 整改编号 | 关联发现 ID | 对应控制编号 | 具体整改动作 | 责任人 | 目标完成日 | 验证证据链接 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :---: | :--- | :---: |
-| `REM-01` | `LIND-U-mobile_user` | `PC-GOV-02` | 针对 Mobile App Customer（数据主体知情权或干预权不足）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
-| `REM-02` | `LIND-I-kyc_gateway` | `PC-DAT-01` | 针对 KYC Onboarding API Gateway（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-06` | - | `Open` |
-| `REM-03` | `LIND-L-risk_scoring_engine` | `PC-DAT-01` | 针对 Automated Credit Decision Engine（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-06` | - | `Open` |
-| `REM-04` | `LIND-U-risk_scoring_engine` | `PC-GOV-02` | 针对 Automated Credit Decision Engine（自动化决策缺失人工介入与可干预通道）落实缓解控制并补充审计证据 | 待指派 | `2026-12-06` | - | `Open` |
-| `REM-05` | `LIND-D-credit_profile_db` | `PC-DAT-01` | 针对 Credit Profile Database（数据存储安全防护缺陷导致信息泄露风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
-| `REM-06` | `LIND-NC-credit_profile_db` | `PC-GOV-01` | 针对 Credit Profile Database（数据存储未设定留存期限上限（无限期留存））落实缓解控制并补充审计证据 | 待指派 | `2026-12-06` | - | `Open` |
-| `REM-07` | `LIND-NC-flow_kyc_to_sg_ai` | `PC-GOV-01` | 针对 Cross-Border Liveness Inference Call（跨境数据流缺失法定传输合规机制）落实缓解控制并补充审计证据 | 待指派 | `2026-12-06` | - | `Open` |
+| `REM-01` | `LIND-U-mobile_user` | `PC-GOV-02` | 针对 Mobile App Customer（数据主体知情权或干预权不足）落实缓解控制并补充审计证据 | 待指派 | `2027-01-07` | - | `Open` |
+| `REM-02` | `LIND-I-kyc_gateway` | `PC-DAT-01` | 针对 KYC Onboarding API Gateway（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
+| `REM-03` | `LIND-L-risk_scoring_engine` | `PC-DAT-01` | 针对 Automated Credit Decision Engine（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
+| `REM-04` | `LIND-U-risk_scoring_engine` | `PC-GOV-02` | 针对 Automated Credit Decision Engine（自动化决策缺失人工介入与可干预通道）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
+| `REM-05` | `LIND-D-credit_profile_db` | `PC-DAT-01` | 针对 Credit Profile Database（数据存储安全防护缺陷导致信息泄露风险）落实缓解控制并补充审计证据 | 待指派 | `2027-01-07` | - | `Open` |
+| `REM-06` | `LIND-NC-credit_profile_db` | `PC-GOV-01` | 针对 Credit Profile Database（数据存储未设定留存期限上限（无限期留存））落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
+| `REM-07` | `LIND-NC-flow_kyc_to_sg_ai` | `PC-GOV-01` | 针对 Cross-Border Liveness Inference Call（跨境数据流缺失法定传输合规机制）落实缓解控制并补充审计证据 | 待指派 | `2026-12-22` | - | `Open` |
 
 ---
 

@@ -105,7 +105,7 @@ _AUDIT_REPORT_TEMPLATE = """# 综合隐私、数据安全与 AI 影响评估报�
 | **业务负责人 (BO)** | {{ review.business_owner or '待填写' }} |
 | **行业板块 / CIIO 标识** | `{{ model.metadata.industry_sector.value }}` ｜ CIIO：`{{ "是" if model.metadata.is_ciio else "否" }}` |
 | **适用法域** | {{ jurisdictions_str }} |
-| **触发评估类型** | DPIA/PIA：`{{ "强制触发" if report.threshold.dpia_required else "未触发" }}` ｜ FRIA：`{{ "强制触发" if report.threshold.fria_required else "未触发" }}` ｜ 重要数据评估：`{{ "强制触发" if report.threshold.important_data_assessment_required else "未触发" }}` ｜ 银保金融评估：`{{ "强制触发" if report.threshold.financial_assessment_required else "未触发" }}` |
+| **触发评估类型** | DPIA/PIA：`{{ "强制触发" if report.threshold.dpia_required else "未触发" }}` ｜ FRIA：`{{ "强制触发" if report.threshold.fria_required else "未触发" }}` ｜ 重要数据风险评估：`{{ "强制触发" if report.threshold.important_data_assessment_required else "未触发" }}` ｜ 银保金融评估：`{{ "强制触发" if report.threshold.financial_assessment_required else "未触发" }}` |
 | **DPO / 合规联络人** | `{{ model.metadata.dpo_contact }}` |
 | **固有最高风险 → 残余最高风险** | `{{ report.risk_summary.overall_inherent_level.value.upper() }} ({{ report.risk_summary.max_inherent_score }})` → `{{ report.risk_summary.overall_residual_level.value.upper() }} ({{ report.risk_summary.max_residual_score }})` |
 | **CI/CD 门禁结论** | **{{ gate_badge }}** (Exit Code: `{{ report.gate.exit_code }}`) |
@@ -194,22 +194,24 @@ _AUDIT_REPORT_TEMPLATE = """# 综合隐私、数据安全与 AI 影响评估报�
 1. **合法性基础适格性论证**：{{ review.lawful_basis_rationale or '<请确认所选合法性基础覆盖所有适用法域，且未在中国业务中误用 GDPR 合法利益>' }}
 2. **最小必要与比例性论证**：{{ review.necessity_proportionality or '<请论证采集敏感字段/生物识别/金融数据的不可替代性及已评估的低侵入替代方案>' }}
 3. **数据主体权利保障机制**：{{ review.data_subject_rights_sla or '<请说明告知、撤回同意、查询删除、关闭个性化与人工申诉的 SLA 与操作路径>' }}
-{% if report.threshold.fria_required or report.threshold.important_data_assessment_required or report.threshold.financial_assessment_required %}
-
 ---
 
-## 五、 专项影响评估（按需自动激活）
+## 五、 专项影响评估（按适用法域与场景按需展开）
+{% if not report.threshold.fria_required and not report.threshold.important_data_assessment_required and not report.threshold.financial_assessment_required %}
+
+> **适用性说明（N/A）**：经引擎核验，本系统未命中 EU AI Act Art. 27(1) FRIA 适用主体/场景、中国重要数据/CIIO 风险评估阈值或银保金融专项评估条件，本章不适用。
+{% endif %}
 {% if report.threshold.fria_required %}
 
-### 5.1 EU AI Act 基本权利影响评估（FRIA — Art. 27）
-* **AI 风险定级与模型卡片**：`{{ model.metadata.ai_system.risk_tier.value if model.metadata.ai_system else 'inferred_high_risk' }}` / `{{ model.metadata.ai_system.model_card_ref if model.metadata.ai_system and model.metadata.ai_system.model_card_ref else '待补充' }}`
+### 5.1 EU AI Act 基本权利影响评估（FRIA — Art. 27(1)，仅适用主体/场景展开）
+* **AI 风险定级与部署场景**：`{{ model.metadata.ai_system.risk_tier.value if model.metadata.ai_system else 'inferred_high_risk' }}` / 部署主体：`{{ model.metadata.ai_system.deployer_type.value if model.metadata.ai_system else 'private_general' }}` / Annex III：`{{ model.metadata.ai_system.annex_iii_point.value if (model.metadata.ai_system and model.metadata.ai_system.annex_iii_point) else 'inferred' }}` / 模型卡片：`{{ model.metadata.ai_system.model_card_ref if model.metadata.ai_system and model.metadata.ai_system.model_card_ref else '待补充' }}`
 * **受影响群体与部署频次**：{{ review.fria_affected_groups or '<请说明受影响的自然人群体范围、弱势群体排查与调用频次>' }}
 * **平等权与非歧视风险评估**：{{ review.fria_fairness_bias or '<请补充训练数据代表性、群体误拒率偏差测试结论>' }}
 * **人工监督落地措施（Art. 14）**：{{ review.fria_human_oversight or '<请补充操作员复核 SOP 与一键中止 Kill-Switch 演练记录>' }}
 {% endif %}
 {% if report.threshold.important_data_assessment_required %}
 
-### 5.2 重要数据 / CIIO 安全评估（DSL Art. 30 / 网数条例 Art. 31）
+### 5.2 重要数据与 CIIO 风险评估（DSL Art. 30 / 网数条例 Art. 31、33）
 * **国家安全与公共利益影响评估**：{{ review.important_data_impact or '<请补充重要/核心数据共享与出境影响分析>' }}
 * **年度主管部门报送/出境评估回执编号**：{{ review.important_data_filing_ref or '<请填写备案或申报编号>' }}
 {% endif %}
@@ -218,7 +220,6 @@ _AUDIT_REPORT_TEMPLATE = """# 综合隐私、数据安全与 AI 影响评估报�
 ### 5.3 银保机构数据安全专项评估（金规〔2024〕24号 & JR/T 0197）
 * **数据安全归口部门与首席合规官（CCO）审查意见**：{{ review.fin_cco_review or '<请确认 JR/T 0197 L1-L5 分级台账准确性、国密/等保合规状态及 CCO 审查结论>' }}
 * **外部合作方/外包机构安全尽调与渠道脱敏核验**：{{ review.fin_outsourcing_due_diligence or '<请补充外部征信、合作医院、保险中介或科技外包商的事前安全评估、委托协议与代理人/合作端脱敏措施>' }}
-{% endif %}
 {% endif %}
 
 ---

@@ -59,8 +59,33 @@ class AIRiskTier(StrEnum):
     NONE = "none"
     MINIMAL = "minimal"
     LIMITED = "limited"  # Art. 50 transparency obligations
-    HIGH_RISK = "high_risk"  # Art. 6 & Annex III (triggers FRIA Art. 27)
+    HIGH_RISK = "high_risk"  # Art. 6 & Annex III (FRIA Art. 27 applies per deployer scope)
     PROHIBITED = "prohibited"  # Art. 5 zero-tolerance red line (RL-01)
+
+
+class AIDeployerType(StrEnum):
+    """Deployer entity category under EU AI Act Art. 27(1) FRIA scoping."""
+
+    PRIVATE_GENERAL = "private_general"
+    PUBLIC_BODY = "public_body"
+    PRIVATE_PUBLIC_SERVICE = "private_public_service"
+
+
+class AIAnnexIIIPoint(StrEnum):
+    """EU AI Act Annex III high-risk AI use-case categories (for Art. 27 scoping)."""
+
+    NONE = "none"
+    BIOMETRICS_1 = "1_biometrics"
+    CRITICAL_INFRA_2 = "2_critical_infrastructure"  # Explicitly excluded from Art. 27(1) FRIA
+    EDUCATION_3 = "3_education_vocational"
+    EMPLOYMENT_4 = "4_employment_hr"
+    ESSENTIAL_PUBLIC_SERVICES_5A = "5a_essential_public_services_benefits"
+    CREDITWORTHINESS_5B = "5b_credit_scoring"  # Art. 27(1) FRIA mandatory even for private entities
+    INSURANCE_LIFE_HEALTH_5C = "5c_life_health_insurance"  # Art. 27(1) FRIA mandatory even for private entities
+    EMERGENCY_DISPATCH_5D = "5d_emergency_services"
+    LAW_ENFORCEMENT_6 = "6_law_enforcement"
+    MIGRATION_ASYLUM_7 = "7_migration_asylum_border"
+    JUSTICE_DEMOCRACY_8 = "8_justice_democracy"
 
 
 class ProhibitedAIPractice(StrEnum):

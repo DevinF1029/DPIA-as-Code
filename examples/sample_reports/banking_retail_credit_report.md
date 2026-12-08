@@ -1,6 +1,6 @@
 # 综合隐私、数据安全与 AI 影响评估报告（Unified DPIA / PIA / FRIA Report）
 
-> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261129-BANK-RETAIL-AI-C` ｜ **生成时间**：`2026-11-29 08:36:53 UTC`
+> **模板对标**：`TPL-DPIA-001` ｜ **评估编号**：`DPIA-20261208-BANK-RETAIL-AI-C` ｜ **生成时间**：`2026-12-08 01:54:21 UTC`
 > **法定归档提示**：本报告及支撑证据须保存至少 **3 年**（重要数据及涉监管报送项目不少于 5 年）。
 
 ---
@@ -14,11 +14,11 @@
 | **业务负责人 (BO)** | 待填写 |
 | **行业板块 / CIIO 标识** | `banking` ｜ CIIO：`是` |
 | **适用法域** | PIPL, CN_DSL_NDSR, EU_AI_ACT |
-| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`强制触发` ｜ 重要数据评估：`强制触发` ｜ 银保金融评估：`强制触发` |
+| **触发评估类型** | DPIA/PIA：`强制触发` ｜ FRIA：`强制触发` ｜ 重要数据风险评估：`强制触发` ｜ 银保金融评估：`强制触发` |
 | **DPO / 合规联络人** | `cco-privacy@example-bank.cn` |
 | **固有最高风险 → 残余最高风险** | `HIGH (12)` → `MEDIUM (6)` |
 | **CI/CD 门禁结论** | **WARN（警示放行）** (Exit Code: `0`) |
-| **建议下次复评日期** | `2027-05-28` |
+| **建议下次复评日期** | `2027-06-06` |
 
 ### 门禁决策说明
 * 残余最高风险为 MEDIUM，允许警示放行，请在 14 个工作日内闭环缓解计划。
@@ -79,7 +79,7 @@ flowchart LR
 | :--- | :---: | :--- | :--- |
 | **PIPL** | 是 | 命中 3 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `PIPL-ART55-01` (customer_id_biometric, credit_bureau_report); `PIPL-ART55-02` (ai_underwriting_engine); `PIPL-ART55-05` (ai_underwriting_engine) |
 | **CN_DSL_NDSR** | 是 | 命中 2 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `DSL-ART30-IMP` (customer_id_biometric, credit_bureau_report); `CSL-ART37-CIIO` (metadata.is_ciio) |
-| **EU_AI_ACT** | 是 | 命中 1 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `AIA-ART06-HRAI` (metadata.ai_system) |
+| **EU_AI_ACT** | 是 | 命中 2 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `AIA-ART06-HRAI` (metadata.ai_system); `AIA-ART27-FRIA` (metadata.ai_system, metadata.ai_system.annex_iii_point) |
 | **CN_FIN_NFRA** | 是 | 命中 3 项标准（阈值 ≥ 1），强制触发合规影响评估。 | `NFRA-2024-CLS-L4L5` (customer_id_biometric, credit_bureau_report); `NFRA-2024-OUTSOURCE` (flow_bureau_to_engine); `NFRA-2024-AI-MODEL` (ai_underwriting_engine) |
 
 ---
@@ -91,18 +91,17 @@ flowchart LR
 1. **合法性基础适格性论证**：<请确认所选合法性基础覆盖所有适用法域，且未在中国业务中误用 GDPR 合法利益>
 2. **最小必要与比例性论证**：<请论证采集敏感字段/生物识别/金融数据的不可替代性及已评估的低侵入替代方案>
 3. **数据主体权利保障机制**：<请说明告知、撤回同意、查询删除、关闭个性化与人工申诉的 SLA 与操作路径>
-
 ---
 
-## 五、 专项影响评估（按需自动激活）
+## 五、 专项影响评估（按适用法域与场景按需展开）
 
-### 5.1 EU AI Act 基本权利影响评估（FRIA — Art. 27）
-* **AI 风险定级与模型卡片**：`high_risk` / `docs/model_cards/retail_credit_llm_v3.md`
+### 5.1 EU AI Act 基本权利影响评估（FRIA — Art. 27(1)，仅适用主体/场景展开）
+* **AI 风险定级与部署场景**：`high_risk` / 部署主体：`private_general` / Annex III：`5b_credit_scoring` / 模型卡片：`docs/model_cards/retail_credit_llm_v3.md`
 * **受影响群体与部署频次**：<请说明受影响的自然人群体范围、弱势群体排查与调用频次>
 * **平等权与非歧视风险评估**：<请补充训练数据代表性、群体误拒率偏差测试结论>
 * **人工监督落地措施（Art. 14）**：<请补充操作员复核 SOP 与一键中止 Kill-Switch 演练记录>
 
-### 5.2 重要数据 / CIIO 安全评估（DSL Art. 30 / 网数条例 Art. 31）
+### 5.2 重要数据与 CIIO 风险评估（DSL Art. 30 / 网数条例 Art. 31、33）
 * **国家安全与公共利益影响评估**：<请补充重要/核心数据共享与出境影响分析>
 * **年度主管部门报送/出境评估回执编号**：<请填写备案或申报编号>
 
@@ -127,8 +126,8 @@ flowchart LR
 
 | 整改编号 | 关联发现 ID | 对应控制编号 | 具体整改动作 | 责任人 | 目标完成日 | 验证证据链接 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :---: | :--- | :---: |
-| `REM-01` | `LIND-I-credit_intake_gateway` | `PC-DAT-01` | 针对 零售信贷进件与单独同意网关（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-29` | - | `Open` |
-| `REM-02` | `LIND-L-ai_underwriting_engine` | `PC-DAT-01` | 针对 智能信贷审批与风控评分引擎（含人工复核）（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2026-12-29` | - | `Open` |
+| `REM-01` | `LIND-I-credit_intake_gateway` | `PC-DAT-01` | 针对 零售信贷进件与单独同意网关（生物识别或 AI 训练带来的直接身份重识别风险）落实缓解控制并补充审计证据 | 待指派 | `2027-01-07` | - | `Open` |
+| `REM-02` | `LIND-L-ai_underwriting_engine` | `PC-DAT-01` | 针对 智能信贷审批与风控评分引擎（含人工复核）（跨数据集关联画像导致高可链接性风险）落实缓解控制并补充审计证据 | 待指派 | `2027-01-07` | - | `Open` |
 
 ---
 
