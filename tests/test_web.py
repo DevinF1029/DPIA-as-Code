@@ -147,6 +147,18 @@ class TestWebAuthAndPersistenceAPI(unittest.IsolatedAsyncioTestCase):
         unauth_dash = await self.client.get("/api/dashboard")
         self.assertEqual(unauth_dash.status_code, 401)
 
+        # 1b. Non-loopback client cannot hijack first-run setup
+        lan_transport = httpx.ASGITransport(
+            app=self.client._transport.app,  # type: ignore[union-attr]
+            client=("192.168.1.50", 54321),
+        )
+        async with httpx.AsyncClient(transport=lan_transport, base_url="http://test") as lan_client:
+            lan_setup = await lan_client.post(
+                "/api/auth/setup",
+                json={"username": "attacker", "display_name": "LAN", "password": "StrongDpoPass!2026"},
+            )
+            self.assertEqual(lan_setup.status_code, 403)
+
         # 2. Weak password rejected during first-run setup; strong password succeeds and locks setup
         weak_setup = await self.client.post(
             "/api/auth/setup",
@@ -160,6 +172,7 @@ class TestWebAuthAndPersistenceAPI(unittest.IsolatedAsyncioTestCase):
             json={"username": "dpo", "display_name": "DPO", "password": strong_pw},
         )
         self.assertEqual(setup_res.status_code, 200)
+        self.assertIn("samesite=strict", setup_res.headers.get("set-cookie", "").lower())
         self.assertEqual(setup_res.json()["user"]["role"], "dpo")
         self.assertFalse(setup_res.json()["needs_setup"])
 

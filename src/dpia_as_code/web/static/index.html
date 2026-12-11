@@ -945,7 +945,7 @@
       <template x-if="needsSetup">
         <div class="space-y-3">
           <div class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-            本系统<strong>不内置任何默认弱口令</strong>。请设置首个 DPO 管理员高强度口令（≥ 10 位，包含大小写字母/数字/特殊字符至少两类），口令将以 <span class="mono">scrypt</span> 加盐散列存储。
+            本系统<strong>不内置任何默认弱口令</strong>，且首次初始化仅限本机回环地址（<span class="mono">127.0.0.1 / ::1</span>）调用。请设置首个 DPO 管理员高强度口令（≥ 10 位，包含大小写字母/数字/特殊字符至少两类），口令将以 <span class="mono">scrypt</span> 加盐散列存储。
           </div>
           <form class="space-y-3" @submit.prevent="submitSetup()">
             <div><span class="lbl">管理员用户名</span><input class="inp mono" x-model="setupForm.username" placeholder="dpo" required></div>

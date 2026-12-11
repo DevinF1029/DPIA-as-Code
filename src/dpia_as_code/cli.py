@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import sys
 from datetime import date
 from pathlib import Path
@@ -122,6 +123,21 @@ def assess(
         sys.exit(report.gate.exit_code)
 
 
+def _is_loopback_bind_host(host: str) -> bool:
+    cleaned = host.strip().lower()
+    if cleaned == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    return ip.is_loopback or (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip.ipv4_mapped is not None
+        and ip.ipv4_mapped.is_loopback
+    )
+
+
 @main.command()
 @click.option(
     "--host",
@@ -147,9 +163,29 @@ def serve(host: str | None, port: int | None, reload_server: bool) -> None:
         )
         raise SystemExit(2) from exc
 
+    from dpia_as_code.storage import SqliteRepository
+
     cfg = load_config()
     bind_host = host or cfg.host
     bind_port = port if port is not None else cfg.port
+
+    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    if not _is_loopback_bind_host(bind_host) and repo.user_count() == 0:
+        click.echo(
+            f"[SECURITY BLOCK] Refusing to bind non-loopback host '{bind_host}' while "
+            "no users exist (unauthenticated first-run setup window). Initialize an admin "
+            "locally first (`dpia create-user` or `dpia serve --host 127.0.0.1`) before "
+            "exposing behind a TLS reverse proxy.",
+            err=True,
+        )
+        sys.exit(2)
+
+    if not _is_loopback_bind_host(bind_host):
+        click.echo(
+            "[SECURITY NOTICE] Non-loopback bind detected; ensure traffic is terminated "
+            "behind an HTTPS/TLS reverse proxy.",
+            err=True,
+        )
 
     click.echo(f"Starting DPIA-as-Code Governance Workbench at http://{bind_host}:{bind_port}")
     uvicorn.run(
