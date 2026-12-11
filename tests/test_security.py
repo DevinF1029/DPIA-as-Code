@@ -16,10 +16,12 @@ from dpia_as_code.security import (
     AuthTokenError,
     CipherError,
     FieldCipher,
+    LoginRateLimiter,
     compute_audit_hash,
     hash_password,
     issue_token,
     sha256_json,
+    validate_password_strength,
     verify_password,
     verify_token,
 )
@@ -126,6 +128,26 @@ class TestAuthAndAuditChain(unittest.TestCase):
         )
         self.assertNotEqual(h1, GENESIS_AUDIT_HASH)
         self.assertNotEqual(h2, h2_tampered)
+
+    def test_password_strength_policy_and_rate_limiter(self) -> None:
+        for weak in ("short", "1234567890", "onlylowercase", "Strongdpo123!"):
+            with self.assertRaises(ValueError):
+                validate_password_strength(weak)
+        validate_password_strength("SecureDpo!2026")
+
+        limiter = LoginRateLimiter(max_attempts=3, window_seconds=60)
+        self.assertFalse(limiter.is_blocked("dpo", now=100.0))
+        limiter.record_failure("dpo", now=100.0)
+        limiter.record_failure("dpo", now=105.0)
+        self.assertFalse(limiter.is_blocked("dpo", now=106.0))
+        limiter.record_failure("dpo", now=110.0)
+        self.assertTrue(limiter.is_blocked("dpo", now=120.0))
+        # Window expires after 60s
+        self.assertFalse(limiter.is_blocked("dpo", now=170.0))
+        # Reset clears failures
+        limiter.record_failure("dpo", now=200.0)
+        limiter.reset("dpo")
+        self.assertFalse(limiter.is_blocked("dpo", now=201.0))
 
 
 if __name__ == "__main__":

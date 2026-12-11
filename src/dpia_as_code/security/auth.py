@@ -8,6 +8,7 @@ import hmac
 import json
 import secrets
 import time
+from collections import defaultdict, deque
 from dataclasses import dataclass
 
 GENESIS_AUDIT_HASH = "0" * 64
@@ -16,6 +17,66 @@ _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
+_MIN_PASSWORD_LENGTH = 10
+_COMMON_WEAK_PASSWORDS = frozenset(
+    {
+        "123456",
+        "12345678",
+        "1234567890",
+        "password",
+        "admin123",
+        "dpo123",
+        "reporter123",
+        "qwerty123",
+    }
+)
+
+
+def validate_password_strength(password: str) -> None:
+    """Enforce baseline password complexity (length >= 10, >= 2 character classes)."""
+    if len(password) < _MIN_PASSWORD_LENGTH:
+        raise ValueError(f"口令长度至少需要 {_MIN_PASSWORD_LENGTH} 位。")
+    lowered = password.lower()
+    if any(weak in lowered for weak in _COMMON_WEAK_PASSWORDS):
+        raise ValueError("口令包含常见弱口令模式，请更换为高强度口令。")
+    classes = sum(
+        [
+            any(c.islower() for c in password),
+            any(c.isupper() for c in password),
+            any(c.isdigit() for c in password),
+            any(not c.isalnum() for c in password),
+        ]
+    )
+    if classes < 2:
+        raise ValueError("口令须至少包含大写字母、小写字母、数字、特殊字符中的两类。")
+
+
+class LoginRateLimiter:
+    """In-memory sliding-window rate limiter to mitigate brute-force login attempts."""
+
+    def __init__(self, max_attempts: int = 5, window_seconds: int = 300) -> None:
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+
+    def _prune(self, key: str, now: float) -> deque[float]:
+        q = self._failures[key]
+        cutoff = now - self.window_seconds
+        while q and q[0] < cutoff:
+            q.popleft()
+        return q
+
+    def is_blocked(self, key: str, now: float | None = None) -> bool:
+        ts = time.time() if now is None else now
+        return len(self._prune(key, ts)) >= self.max_attempts
+
+    def record_failure(self, key: str, now: float | None = None) -> None:
+        ts = time.time() if now is None else now
+        q = self._prune(key, ts)
+        q.append(ts)
+
+    def reset(self, key: str) -> None:
+        self._failures.pop(key, None)
 
 
 class AuthTokenError(ValueError):

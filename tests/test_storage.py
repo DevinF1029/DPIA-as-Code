@@ -33,13 +33,29 @@ class TestSqliteRepository(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp_dir.cleanup()
 
-    def test_seed_users_authenticate_and_hash_passwords(self) -> None:
-        dpo = self.repo.authenticate_user("dpo", "dpo123")
+    def test_zero_hardcoded_users_then_create_and_authenticate(self) -> None:
+        self.assertEqual(self.repo.user_count(), 0)
+        with self.assertRaises(ValueError):
+            self.repo.create_user(username="dpo", password="weak123", display_name="DPO", role="dpo")
+
+        dpo_pw = "StrongDpoPass!2026"
+        rep_pw = "StrongRepPass!2026"
+        created_dpo = self.repo.create_user(
+            username="dpo", password=dpo_pw, display_name="数据保护官 / 首席合规官", role="dpo"
+        )
+        created_rep = self.repo.create_user(
+            username="reporter", password=rep_pw, display_name="业务/研发填报人", role="reporter"
+        )
+        self.assertEqual(created_dpo.role, "dpo")
+        self.assertEqual(created_rep.role, "reporter")
+        self.assertEqual(self.repo.user_count(), 2)
+
+        dpo = self.repo.authenticate_user("dpo", dpo_pw)
         self.assertIsNotNone(dpo)
         assert dpo is not None
         self.assertEqual(dpo.role, "dpo")
 
-        reporter = self.repo.authenticate_user("reporter", "reporter123")
+        reporter = self.repo.authenticate_user("reporter", rep_pw)
         self.assertIsNotNone(reporter)
         self.assertIsNone(self.repo.authenticate_user("dpo", "wrong-password"))
 
@@ -52,7 +68,7 @@ class TestSqliteRepository(unittest.TestCase):
         finally:
             conn.close()
         self.assertTrue(raw_pw.startswith("scrypt$"))
-        self.assertNotIn("dpo123", raw_pw)
+        self.assertNotIn(dpo_pw, raw_pw)
 
     def test_save_assessment_encrypts_at_rest_and_roundtrips(self) -> None:
         model = load_dataflow(ROOT / "examples" / "banking_retail_credit_ai.yaml")

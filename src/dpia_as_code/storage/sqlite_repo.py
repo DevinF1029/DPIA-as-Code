@@ -28,6 +28,7 @@ from dpia_as_code.security import (
     compute_audit_hash,
     hash_password,
     sha256_json,
+    validate_password_strength,
     verify_password,
 )
 
@@ -222,7 +223,7 @@ class SqliteRepository:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._cipher = FieldCipher(encryption_key)
-        self._init_schema_and_seed()
+        self._init_schema()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -238,21 +239,13 @@ class SqliteRepository:
         finally:
             conn.close()
 
-    def _init_schema_and_seed(self) -> None:
+    def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA_SQL)
-            count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-            if count == 0:
-                now = self._utc_now()
-                seed_users = [
-                    ("reporter", "业务/研发填报人", "reporter", hash_password("reporter123"), now),
-                    ("dpo", "数据保护官 / 首席合规官", "dpo", hash_password("dpo123"), now),
-                ]
-                conn.executemany(
-                    "INSERT INTO users (username, display_name, role, password_hash, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    seed_users,
-                )
+
+    def user_count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
     @staticmethod
     def _utc_now() -> str:
@@ -313,26 +306,39 @@ class SqliteRepository:
         password: str,
         display_name: str,
         role: str = "reporter",
+        actor: str = "system",
     ) -> UserRecord:
-        """Register a new user with scrypt-hashed password."""
+        """Register a new user with password-policy enforcement and scrypt hashing."""
+        clean_user = username.strip()
+        if not clean_user:
+            raise ValueError("用户名不能为空。")
+        if role not in ("dpo", "reporter"):
+            raise ValueError("角色必须是 'dpo' 或 'reporter'。")
+        validate_password_strength(password)
+        clean_name = display_name.strip() or clean_user
         now = self._utc_now()
         pw_hash = hash_password(password)
         with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM users WHERE username = ?", (clean_user,)
+            ).fetchone()
+            if existing is not None:
+                raise ValueError(f"用户 '{clean_user}' 已存在。")
             cur = conn.execute(
                 "INSERT INTO users (username, display_name, role, password_hash, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (username, display_name, role, pw_hash, now),
+                (clean_user, clean_name, role, pw_hash, now),
             )
             self._append_audit_in_tx(
                 conn,
-                actor="system",
+                actor=actor,
                 action="CREATE_USER",
-                target_id=username,
+                target_id=clean_user,
                 details={"role": role},
                 created_at=now,
             )
             user_id = int(cur.lastrowid)
-        return UserRecord(id=user_id, username=username, display_name=display_name, role=role)
+        return UserRecord(id=user_id, username=clean_user, display_name=clean_name, role=role)
 
     # ------------------------------------------------------------------
     # Assessments & Remediations

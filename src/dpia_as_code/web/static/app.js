@@ -143,8 +143,10 @@ function workbench() {
     asOf: new Date().toISOString().slice(0, 10),
     toast: '',
     user: null,
+    needsSetup: false,
     loginModal: false,
     loginForm: { username: '', password: '' },
+    setupForm: { username: 'dpo', display_name: '数据保护官 (DPO)', password: '', confirm_password: '' },
     loginError: '',
     saving: false,
     dashboard: null,
@@ -180,15 +182,46 @@ function workbench() {
       try {
         const res = await fetch('/api/auth/me');
         const data = await res.json();
+        this.needsSetup = !!data.needs_setup;
         this.user = data.authenticated ? data.user : null;
       } catch {
         this.user = null;
       }
     },
-    fillDemoAccount(username, password) {
-      this.loginForm.username = username;
-      this.loginForm.password = password;
+    async submitSetup() {
       this.loginError = '';
+      if (this.setupForm.password !== this.setupForm.confirm_password) {
+        this.loginError = '两次输入的密码不一致';
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: this.setupForm.username,
+            display_name: this.setupForm.display_name,
+            password: this.setupForm.password,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          this.loginError = data.message || '初始化失败，请检查口令强度要求';
+          return;
+        }
+        this.needsSetup = false;
+        this.user = data.user;
+        this.loginModal = false;
+        this.setupForm.password = '';
+        this.setupForm.confirm_password = '';
+        this.notify(`已完成初始化并登录：${this.user.display_name}`);
+        const next = this._pendingAction;
+        this._pendingAction = null;
+        if (next) await next();
+        else if (this.viewMode === 'dashboard') await this.loadDashboard();
+      } catch (e) {
+        this.loginError = `初始化请求失败：${e.message}`;
+      }
     },
     async submitLogin() {
       this.loginError = '';

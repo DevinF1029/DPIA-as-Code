@@ -55,6 +55,7 @@ from dpia_as_code.reporter import (
 from dpia_as_code.rules_loader import RulePackBundle, load_rule_bundle
 from dpia_as_code.security import (
     AuthTokenError,
+    LoginRateLimiter,
     TokenPayload,
     issue_token,
     sha256_json,
@@ -321,6 +322,12 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class SetupRequest(BaseModel):
+    username: str = "dpo"
+    display_name: str = "数据保护官 (DPO)"
+    password: str
+
+
 class RemediationUpdateRequest(BaseModel):
     status: Literal["Open", "In Progress", "Closed"]
     evidence: str | None = None
@@ -383,6 +390,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     static_dir = get_web_static_dir()
     examples_dir = cfg.examples_dir
     repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=300)
 
     app = FastAPI(
         title="DPIA-as-Code Governance Workbench",
@@ -521,11 +529,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # Authentication, Persistence & Governance Dashboard Endpoints
     # ------------------------------------------------------------------
 
-    @app.post("/api/auth/login")
-    async def auth_login(req: LoginRequest) -> JSONResponse:
-        user = repo.authenticate_user(req.username.strip(), req.password)
-        if user is None:
-            raise HTTPException(status_code=401, detail={"message": "用户名或密码错误"})
+    @app.post("/api/auth/setup")
+    async def auth_setup(req: SetupRequest) -> JSONResponse:
+        if repo.user_count() > 0:
+            raise HTTPException(
+                status_code=403,
+                detail={"message": "系统已完成初始化，请直接登录或使用 dpia create-user 创建账号"},
+            )
+        try:
+            user = repo.create_user(
+                username=req.username,
+                display_name=req.display_name,
+                role="dpo",
+                password=req.password,
+                actor="web:first-run-setup",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+
         token = issue_token(
             username=user.username,
             role=user.role,
@@ -533,7 +554,43 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             secret=cfg.auth_secret,
             ttl_hours=cfg.token_ttl_hours,
         )
-        resp = JSONResponse(content={"user": user.model_dump()})
+        resp = JSONResponse(content={"user": user.model_dump(), "needs_setup": False})
+        resp.set_cookie(
+            key=_SESSION_COOKIE,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            path="/",
+            max_age=cfg.token_ttl_hours * 3600,
+        )
+        return resp
+
+    @app.post("/api/auth/login")
+    async def auth_login(req: LoginRequest) -> JSONResponse:
+        if repo.user_count() == 0:
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "系统尚未初始化，请先创建初始 DPO 账号"},
+            )
+        clean_username = req.username.strip()
+        if rate_limiter.is_blocked(clean_username):
+            raise HTTPException(
+                status_code=429,
+                detail={"message": "连续登录失败次数过多，请 5 分钟后再试"},
+            )
+        user = repo.authenticate_user(clean_username, req.password)
+        if user is None:
+            rate_limiter.record_failure(clean_username)
+            raise HTTPException(status_code=401, detail={"message": "用户名或密码错误"})
+        rate_limiter.reset(clean_username)
+        token = issue_token(
+            username=user.username,
+            role=user.role,
+            display_name=user.display_name,
+            secret=cfg.auth_secret,
+            ttl_hours=cfg.token_ttl_hours,
+        )
+        resp = JSONResponse(content={"user": user.model_dump(), "needs_setup": False})
         resp.set_cookie(
             key=_SESSION_COOKIE,
             value=token,
@@ -552,11 +609,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     @app.get("/api/auth/me")
     async def auth_me(request: Request) -> dict[str, Any]:
+        needs_setup = repo.user_count() == 0
         user = _current_user(request)
         if user is None:
-            return {"authenticated": False, "user": None}
+            return {"authenticated": False, "user": None, "needs_setup": needs_setup}
         return {
             "authenticated": True,
+            "needs_setup": needs_setup,
             "user": {
                 "username": user.username,
                 "role": user.role,

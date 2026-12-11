@@ -933,29 +933,51 @@
     </template>
   </section>
 
-  <!-- ============ Login Modal ============ -->
+  <!-- ============ Login / First-Run Setup Modal ============ -->
   <div x-show="loginModal" class="fixed inset-0 z-50 bg-zinc-950/40 grid place-items-center p-4" @keydown.escape.window="loginModal=false">
     <div class="panel w-full max-w-md p-5 space-y-4 shadow-xl" @click.outside="loginModal=false">
       <div class="flex items-center justify-between border-b border-zinc-200 pb-2.5">
-        <span class="font-semibold text-[15px] text-zinc-950">登录 DPIA-as-Code 治理平台</span>
+        <span class="font-semibold text-[15px] text-zinc-950" x-text="needsSetup ? '首次安全初始化：创建 DPO 管理员' : '登录 DPIA-as-Code 治理平台'"></span>
         <button class="text-zinc-400 hover:text-zinc-800 text-[13px]" @click="loginModal=false">关闭</button>
       </div>
-      <div class="text-[12px] text-zinc-500">
-        内置演示账号（仅限本机开发演示，生产环境须禁用或更改默认口令；以 scrypt 加盐哈希存储）：
-        <div class="flex gap-2 mt-2">
-          <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('dpo', 'dpo123')">填入 DPO/CCO 账号</button>
-          <button type="button" class="btn btn-outline py-1 px-2 text-[12px]" @click="fillDemoAccount('reporter', 'reporter123')">填入业务填报人账号</button>
+
+      <!-- First-Run Setup Form (only when DB has 0 users) -->
+      <template x-if="needsSetup">
+        <div class="space-y-3">
+          <div class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+            本系统<strong>不内置任何默认弱口令</strong>。请设置首个 DPO 管理员高强度口令（≥ 10 位，包含大小写字母/数字/特殊字符至少两类），口令将以 <span class="mono">scrypt</span> 加盐散列存储。
+          </div>
+          <form class="space-y-3" @submit.prevent="submitSetup()">
+            <div><span class="lbl">管理员用户名</span><input class="inp mono" x-model="setupForm.username" placeholder="dpo" required></div>
+            <div><span class="lbl">显示名称</span><input class="inp" x-model="setupForm.display_name" placeholder="数据保护官 (DPO)" required></div>
+            <div><span class="lbl">设置高强度密码</span><input type="password" class="inp" x-model="setupForm.password" placeholder="至少 10 位，含字母与数字/符号" required></div>
+            <div><span class="lbl">确认密码</span><input type="password" class="inp" x-model="setupForm.confirm_password" placeholder="再次输入密码" required></div>
+            <div x-show="loginError" class="rounded bg-red-50 border border-red-200 px-3 py-2 text-[12px] text-red-800" x-text="loginError"></div>
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" class="btn btn-outline" @click="loginModal=false">取消</button>
+              <button type="submit" class="btn btn-dark">完成初始化并登录</button>
+            </div>
+          </form>
         </div>
-      </div>
-      <form class="space-y-3" @submit.prevent="submitLogin()">
-        <div><span class="lbl">用户名</span><input class="inp" x-model="loginForm.username" placeholder="dpo 或 reporter" required></div>
-        <div><span class="lbl">密码</span><input type="password" class="inp" x-model="loginForm.password" placeholder="输入密码" required></div>
-        <div x-show="loginError" class="rounded bg-red-50 border border-red-200 px-3 py-2 text-[12px] text-red-800" x-text="loginError"></div>
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" class="btn btn-outline" @click="loginModal=false">取消</button>
-          <button type="submit" class="btn btn-dark">确认登录</button>
+      </template>
+
+      <!-- Standard Login Form -->
+      <template x-if="!needsSetup">
+        <div class="space-y-3">
+          <div class="text-[12px] text-zinc-500">
+            请输入已配置的治理平台凭证登录（如需新增业务填报或 DPO 账号，请在服务端执行 <span class="mono bg-zinc-100 px-1 rounded">dpia create-user</span>）。
+          </div>
+          <form class="space-y-3" @submit.prevent="submitLogin()">
+            <div><span class="lbl">用户名</span><input class="inp" x-model="loginForm.username" placeholder="输入用户名" required></div>
+            <div><span class="lbl">密码</span><input type="password" class="inp" x-model="loginForm.password" placeholder="输入密码" required></div>
+            <div x-show="loginError" class="rounded bg-red-50 border border-red-200 px-3 py-2 text-[12px] text-red-800" x-text="loginError"></div>
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" class="btn btn-outline" @click="loginModal=false">取消</button>
+              <button type="submit" class="btn btn-dark">确认登录</button>
+            </div>
+          </form>
         </div>
-      </form>
+      </template>
     </div>
   </div>
 

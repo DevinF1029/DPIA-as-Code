@@ -3,10 +3,12 @@
 from dpia_as_code.security.auth import (
     GENESIS_AUDIT_HASH,
     AuthTokenError,
+    LoginRateLimiter,
     TokenPayload,
     compute_audit_hash,
     hash_password,
     issue_token,
+    validate_password_strength,
     verify_password,
     verify_token,
 )
@@ -22,12 +24,14 @@ __all__ = [
     "AuthTokenError",
     "CipherError",
     "FieldCipher",
+    "LoginRateLimiter",
     "TokenPayload",
     "compute_audit_hash",
     "hash_password",
     "issue_token",
     "sha256_hex",
     "sha256_json",
+    "validate_password_strength",
     "verify_password",
     "verify_token",
 ]
