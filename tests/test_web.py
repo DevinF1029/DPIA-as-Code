@@ -138,30 +138,79 @@ class TestWebAuthAndPersistenceAPI(unittest.IsolatedAsyncioTestCase):
         self.tmp_dir.cleanup()
 
     async def test_auth_required_then_login_archive_remediate_and_dashboard(self) -> None:
-        # 1. Unauthenticated checks
+        # 1. Unauthenticated checks (fresh DB requires first-run setup, zero default passwords)
         me_anon = await self.client.get("/api/auth/me")
         self.assertEqual(me_anon.status_code, 200)
         self.assertFalse(me_anon.json()["authenticated"])
+        self.assertTrue(me_anon.json()["needs_setup"])
 
         unauth_dash = await self.client.get("/api/dashboard")
         self.assertEqual(unauth_dash.status_code, 401)
 
-        # 2. Failed login rejected
-        bad_login = await self.client.post(
-            "/api/auth/login", json={"username": "dpo", "password": "wrong"}
+        # 2. Weak password rejected during first-run setup; strong password succeeds and locks setup
+        weak_setup = await self.client.post(
+            "/api/auth/setup",
+            json={"username": "dpo", "display_name": "DPO", "password": "dpo123"},
         )
-        self.assertEqual(bad_login.status_code, 401)
+        self.assertEqual(weak_setup.status_code, 422)
 
-        # 3. Valid login sets HttpOnly cookie
-        login_res = await self.client.post(
-            "/api/auth/login", json={"username": "dpo", "password": "dpo123"}
+        strong_pw = "StrongDpoPass!2026"
+        setup_res = await self.client.post(
+            "/api/auth/setup",
+            json={"username": "dpo", "display_name": "DPO", "password": strong_pw},
         )
-        self.assertEqual(login_res.status_code, 200)
-        self.assertEqual(login_res.json()["user"]["role"], "dpo")
+        self.assertEqual(setup_res.status_code, 200)
+        self.assertEqual(setup_res.json()["user"]["role"], "dpo")
+        self.assertFalse(setup_res.json()["needs_setup"])
 
-        me_auth = await self.client.get("/api/auth/me")
-        self.assertTrue(me_auth.json()["authenticated"])
-        self.assertEqual(me_auth.json()["user"]["username"], "dpo")
+        # Subsequent setup attempt must be forbidden
+        second_setup = await self.client.post(
+            "/api/auth/setup",
+            json={"username": "attacker", "display_name": "Attacker", "password": strong_pw},
+        )
+        self.assertEqual(second_setup.status_code, 403)
+
+        # Logout and test failed login + rate limiting + valid login
+        await self.client.post("/api/auth/logout")
+        for _ in range(5):
+            bad_login = await self.client.post(
+                "/api/auth/login", json={"username": "dpo", "password": "wrong"}
+            )
+            self.assertEqual(bad_login.status_code, 401)
+        rate_limited = await self.client.post(
+            "/api/auth/login", json={"username": "dpo", "password": strong_pw}
+        )
+        self.assertEqual(rate_limited.status_code, 429)
+
+        # Login with another freshly provisioned user succeeds cleanly
+        await self.client.aclose()
+        fresh_app = create_app(
+            load_config(
+                env={
+                    "DPIA_DATA_DIR": self.tmp_dir.name,
+                    "DPIA_ENCRYPTION_KEY": self.client._transport.app.state.config.encryption_key,  # type: ignore[union-attr]
+                    "DPIA_AUTH_SECRET": "test-web-session-secret",
+                }
+            )
+        )
+        fresh_client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=fresh_app), base_url="http://test"
+        )
+        try:
+            login_res = await fresh_client.post(
+                "/api/auth/login", json={"username": "dpo", "password": strong_pw}
+            )
+            self.assertEqual(login_res.status_code, 200)
+            self.assertEqual(login_res.json()["user"]["role"], "dpo")
+            self.client = fresh_client
+
+            me_auth = await self.client.get("/api/auth/me")
+            self.assertTrue(me_auth.json()["authenticated"])
+            self.assertEqual(me_auth.json()["user"]["username"], "dpo")
+            self.assertFalse(me_auth.json()["needs_setup"])
+        except Exception:
+            await fresh_client.aclose()
+            raise
 
         # 4. Save an assessment snapshot
         spec = (await self.client.get("/api/examples/banking_retail_credit_ai")).json()["spec"]

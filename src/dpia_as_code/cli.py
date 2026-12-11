@@ -160,5 +160,55 @@ def serve(host: str | None, port: int | None, reload_server: bool) -> None:
     )
 
 
+@main.command("create-user")
+@click.option("--username", prompt=True, help="Login username.")
+@click.option("--display-name", default="", help="Display name (defaults to username).")
+@click.option(
+    "--role",
+    type=click.Choice(["dpo", "reporter"], case_sensitive=False),
+    default="dpo",
+    show_default=True,
+    help="User role.",
+)
+@click.option(
+    "--password-env",
+    default=None,
+    help="Optional environment variable name holding the password (avoids interactive prompt).",
+)
+def create_user_cmd(
+    username: str,
+    display_name: str,
+    role: str,
+    password_env: str | None,
+) -> None:
+    """Provision a local Workbench user with scrypt password hashing (no default passwords)."""
+    import os
+
+    from dpia_as_code.storage import SqliteRepository
+
+    if password_env:
+        password = os.environ.get(password_env, "")
+        if not password:
+            click.echo(f"[ERROR] Environment variable '{password_env}' is empty or unset.", err=True)
+            sys.exit(2)
+    else:
+        password = click.prompt("Password (>=10 chars, >=2 char classes)", hide_input=True, confirmation_prompt=True)
+
+    cfg = load_config()
+    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    try:
+        user = repo.create_user(
+            username=username,
+            display_name=display_name or username,
+            role=role.lower(),  # type: ignore[arg-type]
+            password=password,
+            actor="cli:create-user",
+        )
+    except ValueError as exc:
+        click.echo(f"[ERROR] {exc}", err=True)
+        sys.exit(2)
+    click.echo(f"[OK] Created user '{user.username}' (role={user.role}) in {cfg.db_path}.")
+
+
 if __name__ == "__main__":
     main()

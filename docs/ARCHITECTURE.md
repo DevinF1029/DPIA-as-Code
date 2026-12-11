@@ -269,7 +269,7 @@ erDiagram
 
 * **短生命周期连接上下文**：`_connect()` 每次操作打开独立连接（`timeout=10.0`），显式执行 `PRAGMA foreign_keys = ON`，成功提交、异常回滚并立即在 `finally` 中 `close()`。该模式天然兼容 FastAPI 异步/线程池工作线程，避免跨线程复用同一 `sqlite3.Connection` 对象或长期持有连接导致 Windows 文件句柄锁定。
 * **同事务原子落库**：`save_assessment()` 与 `update_remediation_status()` 均在**单个 SQLite 事务块**内同时完成业务记录写入与 `_append_audit_in_tx()` 哈希链审计追加，确保业务状态与审计轨迹严格一致，不会出现“业务成功但审计漏记”。
-* **默认演示账号惰性播种（仅限本机开发演示）**：仅在 `users` 表行数为 `0` 时自动写入 `reporter / reporter123` 与 `dpo / dpo123` 的 `scrypt` 散列凭证（不存储任何明文口令）。**注意：上述账号仅用于本地快速体验，生产部署前必须禁用、删除或重置为高强度独立凭证。**
+* **零硬编码口令初始化（Zero Hardcoded Credentials）**：`SqliteRepository` 建表时不预置任何硬编码弱口令账号。首次启动当 `users` 表为空时，管理员可通过 Web 首次初始化端点（`POST /api/auth/setup`，一旦存在用户即永久返回 `403` 锁定）或命令行 `dpia create-user` 创建账号；强制校验口令复杂度（≥ 10 位、至少两类字符、拦截常见弱口令模式），以 `scrypt` 加盐散列落盘，并在登录接口启用连续 5 次失败的滑动窗口防爆破限流（HTTP `429`）。
 
 ---
 
