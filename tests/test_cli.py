@@ -119,6 +119,48 @@ class TestCLI(unittest.TestCase):
         self.assertTrue(parsed["has_drift"])
         self.assertEqual(set(parsed["undeclared_categories"]), {"biometric", "government_id"})
 
+    def test_create_user_auditor_and_rotate_keys_cli(self) -> None:
+        import os
+        import tempfile
+
+        from cryptography.fernet import Fernet
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_file = Path(tmpdir) / "cli_rbac.db"
+            k_old = Fernet.generate_key().decode("ascii")
+            k_new = Fernet.generate_key().decode("ascii")
+            env = {
+                **os.environ,
+                "DPIA_DB_PATH": str(db_file),
+                "DPIA_ENCRYPTION_KEY": k_old,
+                "DPIA_TEST_AUD_PW": "AuditorCli#2026!",
+            }
+            res_user = self.runner.invoke(
+                main,
+                [
+                    "create-user",
+                    "--username",
+                    "aud_cli",
+                    "--role",
+                    "auditor",
+                    "--password-env",
+                    "DPIA_TEST_AUD_PW",
+                ],
+                env=env,
+            )
+            self.assertEqual(res_user.exit_code, 0, res_user.output)
+            self.assertIn("role=auditor", res_user.output)
+
+            env_rot = {
+                **env,
+                "DPIA_ENCRYPTION_KEY": k_new,
+                "DPIA_PREVIOUS_ENCRYPTION_KEYS": k_old,
+            }
+            res_rot = self.runner.invoke(main, ["rotate-keys", "--dry-run"], env=env_rot)
+            self.assertEqual(res_rot.exit_code, 0, res_rot.output)
+            self.assertIn("[DRY-RUN]", res_rot.output)
+            self.assertIn("AES-256-GCM+HKDF-SHA256", res_rot.output)
+
 
 if __name__ == "__main__":
     unittest.main()

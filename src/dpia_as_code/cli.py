@@ -175,7 +175,11 @@ def serve(host: str | None, port: int | None, reload_server: bool) -> None:
     bind_host = host or cfg.host
     bind_port = port if port is not None else cfg.port
 
-    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    repo = SqliteRepository(
+        cfg.db_path,
+        encryption_key=cfg.encryption_key,
+        previous_encryption_keys=cfg.previous_encryption_keys,
+    )
     if not _is_loopback_bind_host(bind_host) and repo.user_count() == 0:
         click.echo(
             f"[SECURITY BLOCK] Refusing to bind non-loopback host '{bind_host}' while "
@@ -207,10 +211,10 @@ def serve(host: str | None, port: int | None, reload_server: bool) -> None:
 @click.option("--display-name", default="", help="Display name (defaults to username).")
 @click.option(
     "--role",
-    type=click.Choice(["dpo", "reporter"], case_sensitive=False),
+    type=click.Choice(["dpo", "reporter", "auditor"], case_sensitive=False),
     default="dpo",
     show_default=True,
-    help="User role.",
+    help="User role (1LoD reporter / 2LoD dpo / 3LoD auditor).",
 )
 @click.option(
     "--password-env",
@@ -237,7 +241,11 @@ def create_user_cmd(
         password = click.prompt("Password (>=10 chars, >=2 char classes)", hide_input=True, confirmation_prompt=True)
 
     cfg = load_config()
-    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    repo = SqliteRepository(
+        cfg.db_path,
+        encryption_key=cfg.encryption_key,
+        previous_encryption_keys=cfg.previous_encryption_keys,
+    )
     try:
         user = repo.create_user(
             username=username,
@@ -250,6 +258,39 @@ def create_user_cmd(
         click.echo(f"[ERROR] {exc}", err=True)
         sys.exit(2)
     click.echo(f"[OK] Created user '{user.username}' (role={user.role}) in {cfg.db_path}.")
+
+
+@main.command("rotate-keys")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Inspect how many rows need re-encryption without modifying SQLite.",
+)
+def rotate_keys_cmd(dry_run: bool) -> None:
+    """Re-encrypt legacy v1 or retired-kid v2 assessments under the active AES-256-GCM key."""
+    import sqlite3
+
+    from dpia_as_code.security import CipherError
+    from dpia_as_code.storage import SqliteRepository
+
+    cfg = load_config()
+    repo = SqliteRepository(
+        cfg.db_path,
+        encryption_key=cfg.encryption_key,
+        previous_encryption_keys=cfg.previous_encryption_keys,
+    )
+    try:
+        res = repo.rotate_encryption_keys(actor="cli:rotate-keys", dry_run=dry_run)
+    except (CipherError, ValueError, sqlite3.Error) as exc:
+        click.echo(f"[ERROR] Key rotation failed: {exc}", err=True)
+        sys.exit(2)
+
+    prefix = "[DRY-RUN]" if dry_run else "[OK]"
+    click.echo(
+        f"{prefix} algorithm={res.algorithm} active_kid={res.active_kid} "
+        f"total={res.total_rows} reencrypted={res.reencrypted_rows} skipped={res.skipped_rows}"
+    )
 
 
 @main.command()

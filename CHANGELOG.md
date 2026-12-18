@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **HKDF-SHA256 + AES-256-GCM + Context-Bound AAD Encryption & Key Rotation (`security/crypto.py`, `dpia rotate-keys`)**:
+  - Added `AEADProvider` protocol, `AES256GCMProvider` (RFC 5869 HKDF-SHA256 key derivation, 96-bit CSPRNG nonce, 8-hex-char `kid`, `v2$<kid>$<nonce_b64u>$<ct_b64u>`), and `build_field_aad("assessments", record_id, column, system_id)` to defeat cross-row cut-and-paste, cross-column swap, and unencrypted context tampering.
+  - Added `DPIA_PREVIOUS_ENCRYPTION_KEYS` config support, transparent decryption of legacy `v1` Fernet tokens & retired `kid` ciphertexts, and `dpia rotate-keys [--dry-run]` CLI / `SqliteRepository.rotate_encryption_keys()`.
+  - Added `scripts/benchmark_crypto.py` micro-benchmark showing sub-millisecond median latency (`11.2 / 14.6 us` @ 1 KB, `478.7 / 662.4 us` @ 100 KB) and smaller envelope size than `v1` Fernet.
+- **Three-Lines-of-Defense RBAC, Separation of Duties (SoD) & Instant Token Revocation (`security/rbac.py`, `web/api.py`, `web/static/`)**:
+  - Enforced least-privilege matrix for `reporter` (1LoD: own-assessment scope preventing OWASP API1 BOLA, no remediation closure, no org-wide audit disclosure), `dpo` (2LoD: full access, evidence-required remediation `Closed` gate, `/api/admin/users` lifecycle control), and `auditor` (3LoD: global read-only + strict `403` on writes; provisioned via `dpia create-user --role auditor` or DPO UI).
+  - Added server-side `is_active` and `token_version` checks on every authenticated request, `POST /api/auth/change-password`, `AUTHZ_DENIED` audit chain logging, idempotent SQLite schema migration, and role-aware Workbench UI controls.
+- **Adversarial Security Regression Suite (`tests/test_security_adversarial.py`)**:
+  - Added `ATK-01`..`ATK-06b` tests covering ciphertext cut-and-paste, column swap, context tampering, BOLA, SoD, read-only auditor enforcement, instant token revocation, and legacy `v1`/`v2` key rotation (**76 total automated tests**).
 - **Semantic Risk Diff Engine (`dpia diff`)**: Added `models/diff.py`, `engines/diff_engine.py` (`diff_dataflows`), `reporter.py` Diff templates (`md`/`pr-comment`/`json`), and `dpia diff --fail-on-regression` CLI to surface structural changes, new red lines, newly triggered assessments, and per-finding LINDDUN score deltas between base and head specs.
 - **Policy-Architecture Drift Guard (`dpia drift`)**: Added `rules/drift_signatures.yaml`, `models/drift.py`, `engines/drift_detector.py` (`detect_drift`), `examples/drift_demo/openapi_kyc_v2.yaml`, and `dpia drift --fail-on-drift` CLI scanning OpenAPI/JSON Schema properties, Python AST model fields, and PR changed code paths against `dataflow.yaml`.
 - **Smart PR Auto-Discovery CI Gate**: Upgraded `.github/workflows/dpia-gate.yml` to automatically discover changed `*dataflow*.yaml` / `examples/*.yaml` files in PRs, run baseline `dpia diff`, execute `dpia drift`, and post an aggregated idempotent PR summary comment.

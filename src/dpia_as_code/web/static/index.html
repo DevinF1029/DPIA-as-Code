@@ -80,7 +80,7 @@
           <button class="btn btn-outline" @click="exportYaml()">导出 YAML</button>
           <button class="btn btn-outline" @click="exportMarkdown()" :disabled="!result">下载 Markdown</button>
           <button class="btn btn-outline" @click="printReport()" :disabled="!result">打印 / PDF</button>
-          <button class="btn btn-dark" @click="saveAssessment()" :disabled="!result || saving" x-text="saving ? '存档中...' : '保存评估存档'"></button>
+          <button class="btn btn-dark" @click="saveAssessment()" :disabled="!result || saving || (user && user.role==='auditor')" :title="user && user.role==='auditor' ? '3LoD 审计员为只读角色，不可写入档案' : ''" x-text="saving ? '存档中...' : '保存评估存档'"></button>
         </div>
       </template>
 
@@ -90,8 +90,9 @@
         </template>
         <template x-if="user">
           <div class="flex items-center gap-2 text-[12px]">
-            <span class="badge bg-zinc-100 text-zinc-700 border border-zinc-200" x-text="user.role==='dpo' ? 'DPO/CCO' : '填报人'"></span>
+            <span class="badge bg-zinc-100 text-zinc-700 border border-zinc-200" x-text="roleLabel(user.role)"></span>
             <span class="font-medium text-zinc-800" x-text="user.display_name"></span>
+            <button class="text-zinc-500 hover:text-zinc-900 underline text-[12px]" @click="passwordModal=true; pwError=''">改密</button>
             <button class="text-zinc-500 hover:text-zinc-900 underline text-[12px]" @click="logout()">退出</button>
           </div>
         </template>
@@ -793,10 +794,13 @@
 
     <template x-if="user && dashboard">
       <div class="space-y-4">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 class="text-[16px] font-semibold text-zinc-950">企业数据安全与隐私治理总览看板</h1>
-            <p class="text-[12px] text-zinc-500">汇总已加密归档的 DPIA / PIA / FRIA / 银保评估记录、跨系统整改台账与审计日志防篡改链。</p>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 class="text-[16px] font-semibold text-zinc-950">企业数据安全与隐私治理总览看板</h1>
+              <span class="badge bg-emerald-50 text-emerald-800 border border-emerald-200 mono text-[11px]" x-text="`${dashboard.cipher_algorithm || 'AES-256-GCM+HKDF-SHA256+AAD'} | kid:${dashboard.active_kid || '-'}`"></span>
+            </div>
+            <p class="text-[12px] text-zinc-500">汇总上下文绑定 AAD 加密归档的 DPIA / PIA / FRIA / 银保评估记录、三道防线职责分离整改台账与审计日志防篡改链。</p>
           </div>
           <button class="btn btn-outline" @click="loadDashboard()" :disabled="dashLoading" x-text="dashLoading ? '刷新中...' : '刷新看板'"></button>
         </div>
@@ -882,24 +886,30 @@
         </div>
 
         <!-- Open Remediations & Audit Logs -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 gap-4" :class="hasPerm('audit_log:read') ? 'lg:grid-cols-2' : ''">
           <div class="panel overflow-hidden">
-            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">待闭环整改台账</div>
+            <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 flex items-center justify-between gap-2">
+              <span class="font-semibold text-[13px] text-zinc-900">待闭环整改台账（SoD 职责分离）</span>
+              <span class="text-[11px] text-zinc-500" x-text="user?.role==='dpo' ? 'DPO 闭环 Closed 须填证据' : (user?.role==='auditor' ? '只读审计视角' : '1LoD 仅可推进至 In Progress')"></span>
+            </div>
             <div x-show="!dashboard.open_remediations.length" class="p-4 text-[12px] text-zinc-500">当前无待闭环整改项。</div>
             <div class="overflow-x-auto" x-show="dashboard.open_remediations.length">
               <table class="w-full">
-                <thead><tr><th class="th">系统 / 编号</th><th class="th">整改动作</th><th class="th">目标日</th><th class="th w-28">状态</th></tr></thead>
+                <thead><tr><th class="th">系统 / 编号</th><th class="th">整改动作与证据</th><th class="th">目标日</th><th class="th w-28">状态</th></tr></thead>
                 <tbody>
                   <template x-for="rem in dashboard.open_remediations" :key="rem.id">
                     <tr class="hover:bg-zinc-50">
                       <td class="td"><div class="font-medium text-[12px]" x-text="rem.system_name"></div><div class="mono text-[11px] text-zinc-500" x-text="`${rem.rem_id} (${rem.control_id || '-'})`"></div></td>
-                      <td class="td text-[12px]" x-text="rem.action"></td>
+                      <td class="td text-[12px] space-y-1">
+                        <div x-text="rem.action"></div>
+                        <input class="inp text-[11px] py-0.5" x-model="rem.evidence" :disabled="user?.role==='auditor'" placeholder="整改验证证据 / Ticket（DPO 闭环必填）" />
+                      </td>
                       <td class="td mono text-[11px]" x-text="rem.due_date || '-'"></td>
                       <td class="td">
-                        <select class="inp text-[12px] py-1" :value="rem.status" @change="updateRemediationStatus(rem, $event.target.value)">
+                        <select class="inp text-[12px] py-1" :value="rem.status" :disabled="user?.role==='auditor'" @change="updateRemediationStatus(rem, $event.target.value)">
                           <option value="Open">Open</option>
                           <option value="In Progress">In Progress</option>
-                          <option value="Closed">Closed</option>
+                          <option value="Closed" :disabled="user?.role!=='dpo'">Closed</option>
                         </select>
                       </td>
                     </tr>
@@ -909,7 +919,7 @@
             </div>
           </div>
 
-          <div class="panel overflow-hidden">
+          <div x-show="hasPerm('audit_log:read')" class="panel overflow-hidden">
             <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 font-semibold text-[13px] text-zinc-900">篡改可检测操作审计日志（SHA-256 哈希链，最近 20 条）</div>
             <div class="overflow-x-auto">
               <table class="w-full">
@@ -919,10 +929,63 @@
                     <tr>
                       <td class="td mono text-[12px]" x-text="log.id"></td>
                       <td class="td text-[12px]" x-text="log.actor"></td>
-                      <td class="td mono text-[11px]" x-text="log.action"></td>
+                      <td class="td mono text-[11px]"><span class="badge" :class="log.action==='AUTHZ_DENIED' ? 'bg-red-50 text-red-800 border border-red-200' : 'bg-zinc-100 text-zinc-800'" x-text="log.action"></span></td>
                       <td class="td mono text-[11px] text-zinc-500" x-text="log.entry_hash.slice(0, 12) + '...'"></td>
                       <td class="td mono text-[11px] text-zinc-500" x-text="log.created_at"></td>
                     </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- DPO Only: RBAC User & Token Revocation Admin -->
+        <div x-show="hasPerm('user:manage')" class="panel overflow-hidden">
+          <div class="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 flex items-center justify-between">
+            <span class="font-semibold text-[13px] text-zinc-900">最小权限角色管理（三道防线 RBAC + 即时令牌吊销）</span>
+            <span class="text-[11px] text-zinc-500">停用账号将立即递增 token_version 并吊销既有会话</span>
+          </div>
+          <div class="p-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 overflow-x-auto">
+              <table class="w-full">
+                <thead><tr><th class="th">用户名</th><th class="th">显示名称</th><th class="th">三道防线角色</th><th class="th">状态 / Token Ver</th><th class="th w-24">操作</th></tr></thead>
+                <tbody>
+                  <template x-for="u in users" :key="u.username">
+                    <tr>
+                      <td class="td mono text-[12px]" x-text="u.username"></td>
+                      <td class="td text-[12px]" x-text="u.display_name"></td>
+                      <td class="td text-[12px]"><span class="badge bg-zinc-100 text-zinc-700 border border-zinc-200" x-text="roleLabel(u.role)"></span></td>
+                      <td class="td text-[12px]">
+                        <span class="badge mr-1" :class="u.is_active ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'" x-text="u.is_active ? '启用' : '已停用'"></span>
+                        <span class="mono text-[11px] text-zinc-500" x-text="`v${u.token_version}`"></span>
+                      </td>
+                      <td class="td">
+                        <button class="btn btn-outline py-0.5 px-2 text-[11px]" :disabled="u.username === user?.username" @click="toggleUserActive(u)" x-text="u.is_active ? '停用' : '启用'"></button>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <form class="space-y-2.5 bg-zinc-50 border border-zinc-200 rounded p-3" @submit.prevent="createAdminUser()">
+              <div class="font-semibold text-[12px] text-zinc-800">新增工作台账号</div>
+              <div><span class="lbl">用户名</span><input class="inp text-[12px]" x-model="newUserForm.username" placeholder="例如 alice_reporter" required></div>
+              <div><span class="lbl">显示名称</span><input class="inp text-[12px]" x-model="newUserForm.display_name" placeholder="业务填报员 / 审计员"></div>
+              <div>
+                <span class="lbl">角色（RBAC）</span>
+                <select class="inp text-[12px]" x-model="newUserForm.role">
+                  <option value="reporter">1LoD 业务填报人 (reporter)</option>
+                  <option value="dpo">2LoD 数据保护官 (dpo)</option>
+                  <option value="auditor">3LoD 只读审计员 (auditor)</option>
+                </select>
+              </div>
+              <div><span class="lbl">初始强口令（≥10位，含两类字符）</span><input type="password" class="inp text-[12px]" x-model="newUserForm.password" required></div>
+              <div x-show="newUserError" class="rounded bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] text-red-800" x-text="newUserError"></div>
+              <button type="submit" class="btn btn-dark w-full text-[12px]">创建账号</button>
+            </form>
+          </div>
+        </div>
                   </template>
                 </tbody>
               </table>
@@ -978,6 +1041,26 @@
           </form>
         </div>
       </template>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div x-show="passwordModal" class="fixed inset-0 z-50 bg-zinc-900/50 flex items-center justify-center p-4">
+    <div class="panel w-full max-w-md p-5 space-y-4 shadow-lg" @click.outside="passwordModal=false">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-[15px] text-zinc-900">修改登录密码（同步吊销旧会话）</h2>
+        <button class="text-zinc-400 hover:text-zinc-700" @click="passwordModal=false">✕</button>
+      </div>
+      <form class="space-y-3" @submit.prevent="submitChangePassword()">
+        <div><span class="lbl">当前密码</span><input type="password" class="inp" x-model="pwForm.old_password" required></div>
+        <div><span class="lbl">新强口令（≥10位，含两类字符）</span><input type="password" class="inp" x-model="pwForm.new_password" required></div>
+        <div><span class="lbl">确认新口令</span><input type="password" class="inp" x-model="pwForm.confirm_password" required></div>
+        <div x-show="pwError" class="rounded bg-red-50 border border-red-200 px-3 py-2 text-[12px] text-red-800" x-text="pwError"></div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" class="btn btn-outline" @click="passwordModal=false">取消</button>
+          <button type="submit" class="btn btn-dark">确认修改</button>
+        </div>
+      </form>
     </div>
   </div>
 

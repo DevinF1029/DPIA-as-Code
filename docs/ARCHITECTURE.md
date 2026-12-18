@@ -89,11 +89,11 @@ flowchart TB
 | `rules_loader.py` | Policy-as-Code 规则包加载与核验 | `RulePackBundle`, `load_rule_bundle()` | 加载核心 4 份规则、行业包（`cn_financial_nfra.yaml`）与漂移词典（`drift_signatures.yaml`） |
 | `engines/` | 多阶段分析、Diff 与漂移引擎 | `assess_dataflow()`, `diff_dataflows()`, `detect_drift()`, `evaluate_red_lines()`, `evaluate_thresholds()`, `map_threats_and_score()`, `evaluate_gate()` | 无副作用纯函数设计，规则参数与业务逻辑分离 |
 | `reporter.py` | 审计报告、Diff/Drift 与整改构建 | `render_markdown_report()`, `render_pr_comment()`, `render_diff_*()`, `render_drift_*()` | 自动融合引擎输出与人工 `HumanReviewSheet`，编译无占位符交付文本 |
-| `security/` | 应用层加密与认证鉴权原语 | `FieldCipher`, `sha256_json()`, `hash_password()`, `verify_password()`, `issue_token()`, `verify_token()`, `compute_audit_hash()` | “本地轻量加密存证（Fernet）”与“认证/篡改可检测（scrypt + HMAC + SHA-256 链）”职责正交 |
-| `storage/` | SQLite 关系 + 密文混合仓储 | `SqliteRepository`, `DashboardSummary`, `AuditChainResult` | 短生命周期连接上下文、外键级联、索引查询字段明文化与大载荷密文隔离 |
-| `web/api.py` | FastAPI 应用工厂与 REST 接口 | `create_app()`, `app` | 依赖注入 `AppConfig` 便于测试隔离；无状态试算与有状态存档分离 |
-| `web/static/` | 零构建单页交互式前端 | `index.html`, `app.js` | Tailwind + Alpine.js + Mermaid + Marked；无 Webpack/Vite 构建链 |
-| `cli.py` | 命令行与 CI/CD 入口 | `dpia validate`, `dpia assess`, `dpia diff`, `dpia drift`, `dpia serve`, `dpia create-user` | 明确退出码契约（`0=PASS/WARN`, `1=BLOCK/Regression/Drift`, `2=校验/环境错误`） |
+| `security/` | 应用层认证加密与三道防线 RBAC | `AES256GCMProvider`, `FieldCipher`, `build_field_aad()`, `Role`, `Permission`, `validate_remediation_transition()`, `issue_token()`, `compute_audit_hash()` | **HKDF-SHA256 + AES-256-GCM + 上下文 AAD**（兼容旧 `v1` Fernet 轮换）、`scrypt` + `token_version` 即时吊销、3LoD 职责分离 |
+| `storage/` | SQLite 关系 + 密文混合仓储 | `SqliteRepository`, `DashboardSummary`, `KeyRotationResult`, `AuditChainResult` | 短生命周期连接、AAD 绑定的字段密文（含 `rotate_encryption_keys()`）、`AUTHZ_DENIED` 审计与 BOLA 作用域隔离 |
+| `web/api.py` | FastAPI 应用工厂与 REST 接口 | `create_app()`, `app` | 依赖注入 `AppConfig`；角色权限守卫、整改闭环 SoD、DPO 账号管理（`/api/admin/users`）与改密吊销 |
+| `web/static/` | 零构建单页交互式前端 | `index.html`, `app.js` | Tailwind + Alpine.js + Mermaid + Marked；角色感知 UI（3LoD 只读态 / SoD 提示 / DPO 账号面板与改密弹窗） |
+| `cli.py` | 命令行与 CI/CD 入口 | `dpia validate`, `dpia assess`, `dpia diff`, `dpia drift`, `dpia serve`, `dpia create-user`, `dpia rotate-keys` | 明确退出码契约（`0=PASS/WARN`, `1=BLOCK/Regression/Drift`, `2=校验/环境错误`） |
 
 ---
 
@@ -120,7 +120,8 @@ flowchart TB
 | `DPIA_EXAMPLES_DIR` | `<repo_root>/examples` | 内置示例架构声明目录 | Web 工作台 |
 | `DPIA_DATA_DIR` | `<repo_root>/data` | 本地持久化数据目录（Git 忽略） | 安全 / 存储 |
 | `DPIA_DB_PATH` | `<DPIA_DATA_DIR>/dpia.db` | SQLite 数据库文件路径 | 存储层 |
-| `DPIA_ENCRYPTION_KEY` | 自动生成并持久化于 `<db_parent>/.local_secrets.json` | URL-safe base64 编码的 32 字节 Fernet 对称密钥 | 存储字段加密 |
+| `DPIA_ENCRYPTION_KEY` | 自动生成并持久化于 `<db_parent>/.local_secrets.json` | 主加密密钥（32 字节 URL-safe Base64 或 64 位 Hex），经 HKDF-SHA256 派生 AES-256-GCM 数据密钥 | 存储字段加密 |
+| `DPIA_PREVIOUS_ENCRYPTION_KEYS` | 空（可选，逗号分隔） | 已退役旧密钥列表，支持无缝读取历史 `v1` Fernet 与旧 `kid` 密文并执行 `dpia rotate-keys` 平滑重加密 | 密钥轮换与兼容 |
 | `DPIA_AUTH_SECRET` | 自动生成并持久化于 `<db_parent>/.local_secrets.json` | 用于 HMAC-SHA256 会话签名的密钥 | 身份认证 |
 | `DPIA_TOKEN_TTL_HOURS` | `24` | 会话 Token 与 Cookie 有效期（小时，最小 `1`） | 身份认证 |
 
@@ -159,25 +160,48 @@ flowchart LR
 
 ---
 
-## 5. 双加密与篡改可检测审计安全架构（`security/`）
+## 5. 现代认证加密（AEAD+AAD）、RBAC 与篡改可检测审计安全架构（`security/`）
 
-围绕 **PC-ENC-02（静态存储加密）** 与 **PC-ACC-01/02（访问认证与审计日志完整性）**，系统在 `src/dpia_as_code/security/` 中引入两类正交密码学模块：
+围绕 **PC-ENC-02（静态存储加密）** 与 **PC-ACC-01/02（最小权限、职责分离与审计日志完整性）**，系统在 `src/dpia_as_code/security/` 中设计了三个正交密码学与访问控制模块（`crypto.py`、`auth.py`、`rbac.py`），并建立明确的威胁假设矩阵：
 
-### 5.1 应用层静态加密与溯源摘要（`security/crypto.py`）
+| 威胁对手模型 | 假设能力边界 | 防御原语与工程落地 | 对抗性测试验证 |
+| :--- | :--- | :--- | :--- |
+| **A1：SQLite 静态副本窃取/只读泄漏者** | 读取 `dpia.db` 全表，但不持有 `DPIA_ENCRYPTION_KEY` | **HKDF-SHA256 + AES-256-GCM** 应用层密文隔离敏感载荷 | `test_storage.py` |
+| **A2：数据库行/列/上下文篡改者** | 直接修改 SQLite 明文索引列或在行/列间挪移合法密文（Cut-and-Paste） | **上下文绑定 AAD**（`table \| record_id \| column \| system_id`），任何篡改触发 GCM 标签校验失败 `CipherError` | `ATK-01` / `ATK-02` / `ATK-03` |
+| **A3：内部越权访问与自审自批者** | 业务方试图窥探他人档案（OWASP API1 BOLA）或绕过 DPO 直接闭环整改（SoD 违背）；审计员试图写入 | **IIA 三道防线 RBAC**（`reporter`/`dpo`/`auditor`）+ 属主范围校验 + `AUTHZ_DENIED` 审计 | `ATK-04` / `ATK-05` |
+| **A4：已离职/改密凭据复用者** | 持有未过期的旧版 HMAC 会话令牌继续请求敏感接口 | **服务端 `token_version` 与 `is_active` 实时校验**，改密或停用立即吊销历史令牌 | `ATK-06` |
 
-* **对称认证加密（本地工作台演示/轻量级实现）**：`FieldCipher` 封装 `cryptography.fernet.Fernet`（底层为 **AES-128-CBC + PKCS7 填充 + HMAC-SHA256 认证标签 + 64-bit 时间戳 + 128-bit 随机 IV**）。
-  * **为什么选择应用层字段加密而非仅依赖磁盘加密**：磁盘级加密只能防物理介质丢失，一旦数据库文件 `dpia.db` 被拷贝或 SQLite 只读访问被获取，明文业务架构声明、人员填报意见和风险弱点报告仍会裸奔。应用层加密确保只有持有 `DPIA_ENCRYPTION_KEY` 的应用进程能解开敏感载荷；若密文在 DB 中被任意字节改写或使用错误密钥读取，Fernet HMAC 校验会立即失败并抛出 `CipherError`。
-  * **密码算法与生产替代边界（合规自省声明）**：`rules/red_lines.yaml` 与控制库 `PC-ENC-02` 对金融/CIIO 生产库建议采用 **AES-256 或国密 SM4**；当前工作台采用 Fernet（AES-128-CBC）是出于 Python 单机零原生编译依赖的工程折衷（**适用于本地演示与轻量团队使用**）。面向金融、CIIO 或等保三级以上生产部署时，应将 `FieldCipher` 替换为 **国密 SM4 / AES-256-GCM 配合硬件 HSM / 企业 KMS**。
+### 5.1 应用层 HKDF + AES-256-GCM + 上下文 AAD 与平滑密钥轮换（`security/crypto.py`）
+
+* **AEAD 算法与密钥派生协议**：`AES256GCMProvider`（实现 `AEADProvider` 协议）基于 RFC 5869 **HKDF-SHA256**（`info=b"dpia-as-code-field-aead-v2"`）从 256-bit 主密钥派生独立 AES-256-GCM 数据加密密钥（DEK），每次加密使用 96-bit CSPRNG 随机 Nonce，并附带 8 位 HEX Key Identifier（`kid = SHA-256(key_material)[:8]`）。
+* **密文自描述封套格式**：
+  ```text
+  v2$<kid>$<nonce_b64u>$<ciphertext_and_128bit_gcm_tag_b64u>
+  ```
+* **上下文绑定附加认证数据（AAD）防移花接木**：`SqliteRepository` 在写入与解密 `assessments` 表的 `encrypted_spec`、`encrypted_review`、`encrypted_report`、`encrypted_markdown` 时，均通过 `build_field_aad("assessments", record_id, column, system_id)` 构造不可伪造的规范上下文向量作为 GCM 的 AAD。即使攻击者在具备 SQLite 写权限时将行 B 的合法密文粘贴到行 A（`ATK-01`）、同一行内把报告密文换入 spec 列（`ATK-02`）或改写明文 `system_id`（`ATK-03`），AES-256-GCM 标签验证均会立即抛出 `CipherError`。
+* **平滑密钥轮换与向后兼容**：`FieldCipher(encryption_key, previous_keys=...)` 支持读取历史 `v1` Fernet 密文及由退役 `kid` 加密的 `v2` 密文；运维可通过 `dpia rotate-keys [--dry-run]`（或 `repo.rotate_encryption_keys()`）在线扫描并将旧密文全部重加密升级为最新活跃 `kid` 与 AAD 封套，且写入 `ROTATE_ENCRYPTION_KEYS` 审计事件。
+* **微基准测试实测对比（`scripts/benchmark_crypto.py`，Python 3.13）**：
+
+| 载荷规模 | `v1` Fernet 加密/解密中位耗时 (μs) | `v2` AES-256-GCM+AAD 加密 (中位 / P95 μs) | `v2` AES-256-GCM+AAD 解密 (中位 / P95 μs) | 密文长度对比 (`v1` vs `v2` 字节) |
+| ---: | ---: | ---: | ---: | ---: |
+| **1 KB** | 7.7 / 5.9 | 11.2 / 21.2 | 14.6 / 28.5 | 1,464 vs **1,416** |
+| **10 KB** | 36.6 / 36.1 | 53.6 / 79.3 | 71.6 / 125.5 | 13,752 vs **13,704** |
+| **100 KB** | 322.1 / 336.3 | 478.7 / 685.7 | 662.4 / 1163.3 | 136,632 vs **136,584** |
+
+> 即使对于 100 KB 的大载荷文档，升级为 **AES-256-GCM + HKDF-SHA256 + AAD** 后单次加解密仍保持 **亚毫秒级（< 0.7 ms）** 吞吐且密文体积更小；生产金融/CIIO 等保三级环境可实现 `AEADProvider` 协议直接对接国密 **SM4-GCM / 企业 KMS + HSM**（支持密钥硬件托管与外部根信任）。
+
 * **确定性完整性摘要（Provenance Digest）**：
   * `sha256_json()` 对输入对象执行键名排序与无空格序列化（`sort_keys=True, separators=(",", ":")`）后计算 SHA-256。
   * 每次评估存档都会同步计算并落库 `spec_sha256`（架构声明指纹）与 `rules_sha256`（当前规则包指纹），支持审计阶段验证“当时的评估报告确实基于特定版本的架构与规则”。
 
-### 5.2 身份认证、无状态会话与防篡改哈希链（`security/auth.py`）
+### 5.2 三道防线 RBAC、职责分离（SoD）与即时会话吊销（`rbac.py` & `auth.py`）
 
-* **口令抗暴力破解存储**：使用 Python 标准库 `hashlib.scrypt`（参数 `N=16384`, `r=8`, `p=1`, `dklen=32`），为每个用户生成独立 16 字节加密学安全随机盐，按 `scrypt$<salt_hex>$<dk_hex>` 格式存储；校验时使用 `hmac.compare_digest` 防止时序侧信道攻击。
-* **无状态签名会话令牌（Stateless Signed Token）**：
-  * 登录校验通过后，服务端调用 `issue_token()` 生成紧凑令牌 `<payload_b64>.<sig_b64>`：
-    * Payload 包含 `username`、`role`、`display_name` 与过期时间戳 `exp`（Base64URL 无填充编码）。
+* **IIA 三道防线（Three Lines of Defense）最小权限矩阵（`security/rbac.py`）**：
+  * `reporter`（**第一道防线 · 业务/研发填报人**）：可新建评估，仅可读取**本人提交**的评估档案与整改进度（严防 OWASP API1 BOLA 越权窥探），可将整改推进至 `In Progress`，但**禁止关闭（`Closed`）整改项**、禁止查看组织级审计日志及管理用户。
+  * `dpo`（**第二道防线 · DPO / 数据保护官**）：可查看组织级全量档案与审计日志、执行账号生命周期管理（`/api/admin/users`）；在整改流转至 `Closed` 时强制执行 **证据门槛校验**（非空 `evidence` 否则返回 `422`）。
+  * `auditor`（**第三道防线 · 内外审只读审计员**）：可全局只读核验全部评估档案、整改台账与审计日志哈希链，但对任何写接口（提交评估、推进/关闭整改、管理用户）均返回 `403`。
+  * 所有权限拒绝（`403`）均实时向审计表追加 `AUTHZ_DENIED` 记录，留下完整越权尝试取证链路。
+* **口令抗暴力破解存储与版本化令牌即时吊销**：使用 `hashlib.scrypt`（`N=16384`, `r=8`, `p=1`, `dklen=32`）配合 16 字节随机盐存储；签名会话 `TokenPayload` 携带 `ver`（`token_version`），每次请求在 `_current_user()` 核对数据库实时 `is_active` 与 `token_version == payload.ver`，实现改密与停用账号后的**零延迟令牌吊销**。
     * 签名段使用 `HMAC-SHA256(DPIA_AUTH_SECRET, payload_b64)`。
   * 服务端不维护服务器内存 Session 表（保持 Web 进程无状态可横向拓展），通过 `HttpOnly; SameSite=Strict` Cookie（`dpia_session`）下发给浏览器，同时兼容 `Authorization: Bearer <token>` 供自动化客户端调用。
 * **篡改可检测审计日志哈希链（Tamper-Evident Audit Chain）**：
@@ -204,8 +228,10 @@ erDiagram
         INTEGER id PK
         TEXT username UK
         TEXT display_name
-        TEXT role
+        TEXT role "reporter | dpo | auditor"
         TEXT password_hash "scrypt$salt$dk"
+        INTEGER is_active "1 | 0"
+        INTEGER token_version "Revocation counter"
         TEXT created_at
     }
 
@@ -228,10 +254,10 @@ erDiagram
         TEXT spec_sha256 "Canonical SHA-256"
         TEXT rules_sha256 "RuleBundle SHA-256"
         TEXT waivers_summary_json "Summary for expiry alerts"
-        TEXT encrypted_spec "Fernet ciphertext"
-        TEXT encrypted_review "Fernet ciphertext"
-        TEXT encrypted_report "Fernet ciphertext"
-        TEXT encrypted_markdown "Fernet ciphertext"
+        TEXT encrypted_spec "v2$kid$nonce$ct (AES-256-GCM+AAD)"
+        TEXT encrypted_review "v2$kid$nonce$ct (AES-256-GCM+AAD)"
+        TEXT encrypted_report "v2$kid$nonce$ct (AES-256-GCM+AAD)"
+        TEXT encrypted_markdown "v2$kid$nonce$ct (AES-256-GCM+AAD)"
         TEXT submitted_by
         TEXT created_at
     }
@@ -315,10 +341,11 @@ sequenceDiagram
 | **静态入口** | `GET /`、`GET /static/{filename}` | 公开 | 托管 SPA HTML/JS（含路径穿越防护） |
 | **元数据与示例** | `GET /api/meta`、`GET /api/examples/{id}` | 公开 | 返回中文枚举标签、25 项控制、5 项红线及内置示例 |
 | **无状态试算** | `POST /api/parse-yaml`、`POST /api/assess`、`POST /api/export-yaml` | 公开 | YAML 导入校验、实时评估与 What-if 模拟、YAML 导出 |
-| **身份认证** | `POST /api/auth/setup`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` | 公开（`setup` 仅限本机回环且首用户前可用） | 首次初始化 DPO、校验 `scrypt` 凭证（含 5 次失败限流）并签发/清除 `HttpOnly; SameSite=Strict` Cookie |
-| **加密存档** | `POST /api/assessments`、`GET /api/assessments`、`GET /api/assessments/{id}` | 需登录 | 加密保存快照并抽取整改项；列表检索摘要；解密回溯完整评估与审查表 |
-| **整改追踪** | `PATCH /api/remediations/{remediation_id}` | 需登录 | 更新整改状态（`Open` / `In Progress` / `Closed`）及证据并写入审计链 |
-| **治理看板** | `GET /api/dashboard` | 需登录 | 聚合归档统计、门禁分布、15 天内豁免到期预警、待整改台账与全量审计链验真结果 |
+| **身份认证与改密** | `POST /api/auth/setup`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`POST /api/auth/change-password` | 公开 / 需登录（`setup` 仅限本机回环且首用户前可用） | 首次初始化 DPO、`scrypt` 校验与限流、返回权限清单、改密时递增 `token_version` 吊销旧会话 |
+| **账号权限管理** | `GET /api/admin/users`、`POST /api/admin/users`、`PATCH /api/admin/users/{username}` | 需登录（仅限 `dpo`） | 查询三道防线账号清单、新增 `reporter`/`dpo`/`auditor`、停用/启用账号并即时吊销既有令牌 |
+| **加密存档** | `POST /api/assessments`、`GET /api/assessments`、`GET /api/assessments/{id}` | 需登录（按角色+BOLA隔离） | `reporter` 仅读写本人档案；`auditor` 仅全局只读（写入 `403`）；`dpo` 全权读写 |
+| **整改追踪（SoD）** | `PATCH /api/remediations/{remediation_id}` | 需登录（三道防线 SoD） | `reporter` 仅可流转至 `In Progress`；仅 `dpo` 且提供非空 `evidence` 时可关闭 `Closed`；`auditor` 拒绝修改 |
+| **治理看板** | `GET /api/dashboard` | 需登录（作用域按角色裁剪） | 汇总指标、密钥算法/`kid` 徽标与审计链验真；`reporter` 不返回全局审计日志明细 |
 
 ### 7.3 零构建前端状态设计（Zero-Build SPA）
 
@@ -329,26 +356,28 @@ sequenceDiagram
 
 ## 8. 测试策略与验证体系（`tests/`）
 
-项目使用 Python 标准库 `unittest` 与 `pytest` 双兼容体系（共 54 项自动化测试），分层覆盖全栈：
+项目使用 Python 标准库 `unittest` 与 `pytest` 双兼容体系（共 **76 项自动化测试**），分层覆盖全栈：
 
 | 测试模块 | 覆盖层 | 验证重点 |
 | :--- | :--- | :--- |
 | `test_models.py` | 契约层 | `extra="forbid"`、拓扑警告、Waiver 最长天数与红线禁止规则、JSON Schema 与示例一致性 |
 | `test_rules.py` | 规则桥梁层 | `load_rule_bundle()` 结构校验及规则包跨引用完整性 |
 | `test_engines.py` | 核心引擎层 | 四行业端到端场景（PASS / BLOCK / 银行 WARN / 保险 WARN）、跨法域冲突、Waiver 到期失效与成熟度防洗绿 |
-| `test_cli.py` | CLI 交付层 | `validate` / `assess` 输出格式与退出码（`0`/`1`） |
+| `test_diff.py` & `test_drift.py` | Diff & 反漂移层 | 架构语义增量对比、OpenAPI / Python AST 敏感字段漂移检测 |
+| `test_cli.py` | CLI 交付层 | `validate` / `assess` / `diff` / `drift` / `serve` 绑定保护 / `create-user`（含 `auditor`）/ `rotate-keys` |
 | `test_config.py` | 配置与路径层 | 环境变量覆盖、端口范围校验、`.local_secrets.json` 跨重启一致性 |
-| `test_security.py` | 安全原语层 | `FieldCipher` 加解密与错误密钥/密文篡改拦截、Canonical `sha256_json`、`scrypt` 验证、HMAC Token 篡改与过期、审计链篡改检测 |
-| `test_storage.py` | SQLite 仓储层 | 演示用户散列存储、加密字段无明文落盘校验、回溯解密还原、跨表整改统计、模拟直接篡改 SQL 后 `verify_audit_chain()` 精确报警 |
+| `test_security.py` | 安全原语层 | `AES256GCMProvider`、`v2` AAD 绑定、Canonical `sha256_json`、`scrypt`、HMAC 令牌 `ver` 声明与审计链 |
+| `test_security_adversarial.py` | 对抗安全回归（`ATK-01`..`06b`） | 跨行剪贴、跨列互换、明文篡改、OWASP API1 BOLA、SoD 自闭环、`auditor` 只读、改密/停用吊销与 `v1`/`v2` 密钥轮换 |
+| `test_storage.py` | SQLite 仓储层 | 零预置账号、加密落盘、旧表平滑 `ALTER TABLE` 迁移、审计链篡改精确报警 |
 | `test_web.py` | FastAPI 接口层 | 无状态 API、422 校验错误格式、未登录 `401` 拦截、登录后存档→看板聚合→整改更新全链路闭环 |
 
 ---
 
 ## 9. 工程权衡与生产级演进路径
 
-当前架构以**最小基础设施依赖、单节点快速落地与内网易部署**为首要工程目标，未来向高并发多租户企业环境演进时，关键替换边界已经清晰隔离：
+当前架构已完成从本地轻量原型向 **AEAD+AAD 现代密码学保护、平滑密钥轮换、三道防线 RBAC+SoD 与语义 Diff/反漂移 CI** 的跃迁；未来面向大型集团多副本、跨部门高并发企业级环境演进时，剩余替换边界已清晰隔离：
 
 1. **存储后端替换（SQLite -> PostgreSQL）**：所有数据库访问均收敛在 `SqliteRepository` 对外方法与 Pydantic DTO（`AssessmentSummary`、`AssessmentDetail`、`RemediationRecord`、`DashboardSummary`）后，未向 API 层泄漏 SQL 语句；接入多副本部署时，只需实现同等签名的 `PostgresRepository` 并以连接池替代短连接即可。
-2. **密钥托管与轮换（Local Secrets / Env -> KMS）**：当前静态加密依赖单一配置密钥 `DPIA_ENCRYPTION_KEY`。后续升级为生产多租户架构时，应在数据库密文列增加 `key_id / key_version` 标识，采用 **信封加密（Envelope Encryption：DEK 加密业务载荷，企业 KMS 主密钥 KEK 包装 DEK）**，支持平滑密钥轮换。
-3. **身份认证与细粒度授权（Built-in Accounts -> Enterprise SSO / RBAC）**：当前接口层区分“匿名试算（`/api/assess`）”与“已登录治理操作（`_require_user`）”，`TokenPayload` 已携带 `role` 字段（`reporter` / `dpo`）；后续可直接在 `web/api.py` 挂载 OIDC/SAML SSO 中间件，并对 DPO 签批、高风险豁免审批与整改关闭施加基于 `role` 的写权限守卫。
-4. **并发架构声明反漂移（Manual YAML -> IaC / OpenAPI Collector）**：通过接入 CI/CD 代码扫描器提取真实 API Schema 与云资源拓扑，对比 `dataflow.yaml` 中登记的字段与流向，可进一步从工程侧消除源头人工申报遗漏。
+2. **外部 KMS / 国密 HSM 硬件托管（AEADProvider 插件化）**：工作台现已内置基于 `v2$<kid>$...` 的 HKDF-SHA256 + AES-256-GCM + 上下文 AAD 与 `dpia rotate-keys` 轮换工具；接入金融/CIIO 等保三级基础设施时，只需实现 `AEADProvider` 协议对接国密 SM4-GCM/企业 KMS 并引入外部 WORM 审计锚定即可。
+3. **企业身份联邦（Local RBAC -> OIDC / SAML SSO）**：三道防线 RBAC 矩阵、BOLA 作用域隔离、SoD 证据校验与 `token_version` 吊销已在应用内核全面生效；后续可直接在 `web/api.py` 挂载 OIDC/SAML SSO 中间件并将 IdP 群组映射至 `reporter` / `dpo` / `auditor` 角色。
+4. **单文件离线分发**：结合 `paths.py` 已内置的 `sys._MEIPASS` 打包路径探测，通过 PyInstaller 输出免安装可执行交付件，方便离线审查环境即时运行。
