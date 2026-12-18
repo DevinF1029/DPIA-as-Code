@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dpia-as-code"
-version = "0.1.0"
-description = "Architecture-driven DPIA / PIPL PIA / EU AI Act FRIA & LINDDUN threat modeling engine with CI/CD merge gates and interactive web workbench"
+version = "0.2.0"
+description = "Architecture-driven DPIA / PIPL PIA / EU AI Act FRIA & LINDDUN engine with semantic diff, OpenAPI/AST drift CI gates, and an AES-256-GCM+AAD encrypted governance workbench (3LoD RBAC & SoD)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }

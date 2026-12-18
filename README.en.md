@@ -3,7 +3,7 @@
 [![DPIA Gate](https://github.com/DevinF1029/DPIA-as-Code/actions/workflows/dpia-gate.yml/badge.svg)](https://github.com/DevinF1029/DPIA-as-Code/actions/workflows/dpia-gate.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
-[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.1.0)
+[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.2.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 [中文文档 (README.md)](README.md) | [Technical Architecture (中文)](docs/ARCHITECTURE.md) | [Design Whitepaper (中文 / EN Abstract)](docs/项目设计与实现论文.md)
@@ -91,6 +91,9 @@ dpia diff examples/static_marketing_site.yaml examples/facial_recognition_kyc.ya
 
 # Policy-Architecture Drift Guard (detects undeclared sensitive fields in OpenAPI / Python AST)
 dpia drift examples/static_marketing_site.yaml --scan-path examples/drift_demo --format md
+
+# Key rotation (upgrade legacy v1 Fernet or retired-kid ciphertexts to active AES-256-GCM + AAD)
+dpia rotate-keys --dry-run
 ```
 
 ### 3. Run Tests & Linting

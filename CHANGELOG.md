@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
 
 ### Added
 - **HKDF-SHA256 + AES-256-GCM + Context-Bound AAD Encryption & Key Rotation (`security/crypto.py`, `dpia rotate-keys`)**:
@@ -24,17 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Smart PR Auto-Discovery CI Gate**: Upgraded `.github/workflows/dpia-gate.yml` to automatically discover changed `*dataflow*.yaml` / `examples/*.yaml` files in PRs, run baseline `dpia diff`, execute `dpia drift`, and post an aggregated idempotent PR summary comment.
 - **Unified Runtime Config & Path Resolution**: Added `src/dpia_as_code/paths.py` (`get_repo_root`, `get_rules_dir`, `get_examples_dir`, `get_data_dir`, `get_web_static_dir`) and `src/dpia_as_code/config.py` (`AppConfig`, `load_config`) supporting `DPIA_*` environment overrides (`DPIA_HOST`, `DPIA_PORT`, `DPIA_DB_PATH`, `DPIA_ENCRYPTION_KEY`, `DPIA_AUTH_SECRET`, `DPIA_TOKEN_TTL_HOURS`) and git-ignored local dev secret bootstrapping (`data/.local_secrets.json`).
 - **Dual Security Modules (`src/dpia_as_code/security/`)**:
-  - `crypto.py`: Application-layer authenticated encryption at rest (`FieldCipher` backed by `cryptography.fernet.Fernet`) and canonical JSON SHA-256 provenance digests (`sha256_json`).
-  - `auth.py`: Salted `hashlib.scrypt` password hashing, stateless HMAC-SHA256 signed session tokens, and append-only SHA-256 hash-chain computation (`compute_audit_hash`).
+  - `crypto.py`: Upgraded from initial `v1` Fernet to `v2` HKDF-SHA256 + AES-256-GCM + AAD authenticated field encryption with canonical JSON SHA-256 provenance digests (`sha256_json`).
+  - `auth.py`: Salted `hashlib.scrypt` password hashing, stateless HMAC-SHA256 signed session tokens with `token_version`, loopback-only `/api/auth/setup`, `dpia serve` non-loopback protection before setup, and append-only SHA-256 hash-chain computation (`compute_audit_hash`).
 - **Encrypted SQLite Persistence & Governance Repository (`src/dpia_as_code/storage/sqlite_repo.py`)**:
-  - Added 4-table schema (`users`, `assessments`, `remediations`, `audit_logs`) separating indexed query columns from Fernet-encrypted specification/review/report/Markdown blobs.
+  - Added 4-table schema (`users`, `assessments`, `remediations`, `audit_logs`) separating indexed query columns from encrypted specification/review/report/Markdown blobs.
   - Added full-chain tamper detection (`verify_audit_chain()`) and enterprise aggregation (`get_dashboard_summary()`).
 - **Web Auth, Archive & Governance Dashboard (`src/dpia_as_code/web/`)**:
-  - Added `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/assessments*`, `/api/remediations/{id}`, and `/api/dashboard` (`HttpOnly` cookie + `Bearer` token support).
-  - Updated SPA (`index.html`, `app.js`) with Login Modal, encrypted snapshot archiving (`保存评估存档`), archive reload, remediation status updates, expiring waiver alerts, and audit hash-chain status display.
+  - Added `/api/auth/setup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/change-password`, `/api/admin/users*`, `/api/assessments*`, `/api/remediations/{id}`, and `/api/dashboard` (`HttpOnly; SameSite=Strict` cookie + `Bearer` token support).
+  - Updated SPA (`index.html`, `app.js`) with Login/Setup Modal, Change Password modal, DPO user management panel, role-aware remediation/audit controls, encrypted snapshot archiving (`保存评估存档`), archive reload, expiring waiver alerts, and audit hash-chain status display.
 - **Technical Architecture Documentation & Expanded Test Suite**:
-  - Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) detailing engineering topology, security primitives, SQLite schema, API contracts, and production evolution paths.
-  - Expanded test coverage to **54 automated tests** (`tests/test_config.py`, `tests/test_security.py`, `tests/test_storage.py`, `tests/test_web.py`).
+  - Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) detailing engineering topology, threat models (`A1`–`A4`), security primitives, SQLite schema, API contracts, crypto benchmarks, and production evolution paths.
+  - Expanded test coverage from 37 to **76 automated unit & adversarial tests** across `tests/test_config.py`, `tests/test_diff.py`, `tests/test_drift.py`, `tests/test_security.py`, `tests/test_security_adversarial.py`, `tests/test_storage.py`, `tests/test_cli.py`, and `tests/test_web.py`.
 
 ---
 

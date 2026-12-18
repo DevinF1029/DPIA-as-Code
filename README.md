@@ -3,7 +3,7 @@
 [![DPIA Gate](https://github.com/DevinF1029/DPIA-as-Code/actions/workflows/dpia-gate.yml/badge.svg)](https://github.com/DevinF1029/DPIA-as-Code/actions/workflows/dpia-gate.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
-[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.1.0)
+[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-orange.svg)](https://github.com/DevinF1029/DPIA-as-Code/releases/tag/v0.2.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 [English README](README.en.md) | [技术与工程架构 (ARCHITECTURE)](docs/ARCHITECTURE.md) | [项目设计与实现论文](docs/项目设计与实现论文.md) | [更新日志 (CHANGELOG)](CHANGELOG.md)
@@ -159,6 +159,9 @@ dpia diff examples/static_marketing_site.yaml examples/facial_recognition_kyc.ya
 
 # 代码与 OpenAPI 架构漂移检测（抓取未在 dataflow.yaml 声明的敏感字段）
 dpia drift examples/static_marketing_site.yaml --scan-path examples/drift_demo --format md
+
+# 密钥轮换（将历史 v1 Fernet 或旧 kid 密文平滑重加密升级为最新 AES-256-GCM + AAD）
+dpia rotate-keys --dry-run
 ```
 
 > 若未执行 `pip install -e .`，在 Windows PowerShell 中可通过 `$env:PYTHONPATH="src"; python -m dpia_as_code.cli ...`（macOS/Linux 为 `PYTHONPATH=src python -m dpia_as_code.cli ...`）直接调用。
@@ -245,15 +248,19 @@ DPIA-as-Code/
 │   ├── thresholds.yaml                     # 多法域强制评估触发条件与跨法域冲突规则
 │   ├── linddun_matrix.yaml                 # DFD × LINDDUN 映射矩阵、打分锚点与折减参数
 │   ├── control_catalog.yaml                # 25 项 PC-xxx-xx 控制结构化目录
+│   ├── drift_signatures.yaml               # OpenAPI / AST 代码反漂移敏感字段特征库
 │   └── cn_financial_nfra.yaml              # 可插拔金融银保规则包（NFRA 金规24号 + JR/T 0197）
 ├── schemas/                                # 第 3 层：架构声明契约 Schema
 │   └── dataflow.schema.json                # 自动导出的 JSON Schema (Draft 2020-12)
-├── examples/                               # 多行业参考 dataflow.yaml 示例与产出报告样例
+├── examples/                               # 多行业参考 dataflow.yaml 示例、漂移样例与产出报告
 │   ├── static_marketing_site.yaml          # 低风险官网表单示例（PASS）
 │   ├── facial_recognition_kyc.yaml         # 跨境人脸识别 KYC 示例（BLOCK）
 │   ├── banking_retail_credit_ai.yaml       # 商业银行零售智能信贷示例（WARN）
 │   ├── insurance_health_underwriting.yaml  # 人寿与健康险智能核保与医院直赔示例（WARN）
+│   ├── drift_demo/                         # OpenAPI 反漂移演示架构（含未申报敏感字段）
 │   └── sample_reports/                     # 与上述输入一一对应的中文审计报告样例 (*.md)
+├── scripts/
+│   └── benchmark_crypto.py                 # v1 Fernet vs v2 AES-256-GCM+AAD 微基准评测脚本
 ├── src/
 │   └── dpia_as_code/                       # 第 4 层：Python 核心引擎、CLI 与 Web 工作台
 │       ├── __init__.py
@@ -262,19 +269,23 @@ DPIA-as-Code/
 │       ├── loader.py                       # YAML 加载、Pydantic 校验与 JSON Schema 导出
 │       ├── rules_loader.py                 # rules/*.yaml 强类型加载与跨文件完整性校验
 │       ├── schema_export.py                # Schema 导出脚本
-│       ├── reporter.py                     # 中文审计 Markdown、PR 评论摘要与 JSON 渲染器
+│       ├── reporter.py                     # 中文审计 Markdown、PR 评论、Diff 与 Drift 渲染器
 │       ├── cli.py                          # `dpia` CLI（validate / assess / diff / drift / serve / create-user / rotate-keys）
 │       ├── models/
 │       │   ├── __init__.py
 │       │   ├── enums.py                    # 法域、数据类别、分类分级、AI 风险与金融预留枚举
 │       │   ├── dataflow.py                 # dataflow.yaml 输入模型（含 AISystem / RiskWaiver）
-│       │   └── assessment.py               # 评估输出契约模型（RoPA / Finding / Gate / Report）
+│       │   ├── assessment.py               # 评估输出契约模型（RoPA / Finding / Gate / Report）
+│       │   ├── diff.py                     # 语义风险 Diff 增量模型
+│       │   └── drift.py                    # 架构反漂移扫描结果模型
 │       ├── engines/
 │       │   ├── __init__.py
 │       │   ├── dfd_parser.py               # Mermaid DFD 生成器与 RoPA 提取器
 │       │   ├── threshold_engine.py         # 红线校验、多法域触发与跨法域冲突引擎
 │       │   ├── linddun_scorer.py           # LINDDUN 威胁映射与 CNIL × GB/T 39335 透明折减打分
 │       │   ├── gate.py                     # CI/CD 门禁决策与 Waiver 到期核验引擎
+│       │   ├── diff_engine.py              # 双版本架构语义风险对比引擎
+│       │   ├── drift_detector.py           # OpenAPI Schema 与 Python AST 敏感字段反漂移引擎
 │       │   └── pipeline.py                 # 端到端评估编排入口 `assess_dataflow()`
 │       ├── security/
 │       │   ├── __init__.py
