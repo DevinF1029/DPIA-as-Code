@@ -1,0 +1,98 @@
+# Policy-as-Code: Policy-Architecture Drift Detection Signatures
+# Maps OpenAPI / JSON Schema / Python model field names to DataCategory values
+# and defines sensitive code path patterns for PR Path Drift Guard.
+
+schema_version: "1.0"
+policy_ref: "DRIFT-SIG-001"
+
+sensitive_field_signatures:
+  biometric:
+    - face_embedding
+    - face_image
+    - face_template
+    - facial_feature
+    - faceprint
+    - fingerprint
+    - voiceprint
+    - iris_template
+    - biometric_vector
+    - biometric_template
+    - liveness_video
+  government_id:
+    - id_card
+    - id_card_no
+    - national_id
+    - identity_card
+    - citizen_id
+    - passport_no
+    - passport_number
+    - driver_license
+    - ssn
+    - social_security_no
+    - hk_macau_pass
+  financial_account:
+    - bank_card
+    - bank_card_no
+    - card_number
+    - credit_card
+    - iban
+    - credit_score
+    - credit_report
+    - bank_account
+    - payment_account
+  health_medical:
+    - medical_record
+    - diagnosis
+    - patient_id
+    - icd10
+    - prescription
+    - blood_type
+    - health_check
+    - clinical_note
+    - disease_history
+  precise_location:
+    - gps_lat
+    - gps_lng
+    - latitude
+    - longitude
+    - geo_track
+    - trajectory
+    - precise_location
+    - cell_tower
+  minor_under_14:
+    - child_age
+    - minor_id
+    - guardian_consent
+    - under_14
+  genetic:
+    - dna_sequence
+    - genome
+    - genetic_marker
+
+sensitive_code_path_globs:
+  - "**/api/**"
+  - "**/routes/**"
+  - "**/controllers/**"
+  - "**/models/**"
+  - "**/schemas/**"
+  - "**/migrations/**"
+  - "**/openapi*.yaml"
+  - "**/openapi*.yml"
+  - "**/openapi*.json"
+  - "**/swagger*.yaml"
+  - "**/swagger*.yml"
+  - "**/swagger*.json"
+
+default_exclude_globs:
+  - ".venv/**"
+  - "venv/**"
+  - ".git/**"
+  - "tests/**"
+  - "docs/**"
+  - "governance/**"
+  - "rules/**"
+  - "examples/sample_reports/**"
+  - "schemas/dataflow.schema.json"
+  - "**/__pycache__/**"
+  - "artifacts/**"
+  - "data/**"

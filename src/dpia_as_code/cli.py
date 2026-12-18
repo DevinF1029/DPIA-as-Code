@@ -10,9 +10,15 @@ from pathlib import Path
 import click
 
 from dpia_as_code.config import load_config
-from dpia_as_code.engines import assess_dataflow
+from dpia_as_code.engines import assess_dataflow, detect_drift, diff_dataflows
 from dpia_as_code.loader import DataFlowValidationError, load_dataflow
 from dpia_as_code.reporter import (
+    render_diff_json,
+    render_diff_markdown,
+    render_diff_pr_comment,
+    render_drift_json,
+    render_drift_markdown,
+    render_drift_pr_comment,
     render_json_report,
     render_markdown_report,
     render_pr_comment,
@@ -244,6 +250,181 @@ def create_user_cmd(
         click.echo(f"[ERROR] {exc}", err=True)
         sys.exit(2)
     click.echo(f"[OK] Created user '{user.username}' (role={user.role}) in {cfg.db_path}.")
+
+
+@main.command()
+@click.argument("base_yaml", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("head_yaml", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["md", "json", "pr-comment"], case_sensitive=False),
+    default="md",
+    show_default=True,
+    help="Output diff format.",
+)
+@click.option(
+    "--output",
+    "-o",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write diff report to a file instead of stdout.",
+)
+@click.option(
+    "--rules-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Optional custom directory containing Policy-as-Code rules/*.yaml.",
+)
+@click.option(
+    "--as-of",
+    "as_of_str",
+    type=str,
+    default=None,
+    help="Reference date (YYYY-MM-DD) for evaluating RiskWaiver expiration.",
+)
+@click.option(
+    "--fail-on-regression",
+    is_flag=True,
+    default=False,
+    help="Exit 1 when risk regression or new red-line violation is detected.",
+)
+def diff(
+    base_yaml: Path,
+    head_yaml: Path,
+    output_format: str,
+    output_path: Path | None,
+    rules_dir: Path | None,
+    as_of_str: str | None,
+    fail_on_regression: bool,
+) -> None:
+    """Compare two `dataflow.yaml` specs semantically and detect privacy/risk regressions."""
+    try:
+        base_model = load_dataflow(base_yaml)
+        head_model = load_dataflow(head_yaml)
+    except DataFlowValidationError as exc:
+        click.echo(f"[ERROR] {exc}", err=True)
+        sys.exit(2)
+
+    as_of = date.fromisoformat(as_of_str) if as_of_str else None
+    bundle = load_rule_bundle(rules_dir)
+    diff_report = diff_dataflows(base_model, head_model, rule_bundle=bundle, as_of=as_of)
+
+    fmt = output_format.lower()
+    if fmt == "json":
+        rendered = render_diff_json(diff_report)
+    elif fmt == "pr-comment":
+        rendered = render_diff_pr_comment(diff_report)
+    else:
+        rendered = render_diff_markdown(diff_report)
+
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(rendered, encoding="utf-8")
+        click.echo(
+            f"[DIFF: {'REGRESSION' if diff_report.has_regression else 'OK'}] "
+            f"Report written to {output_path} "
+            f"(gate={diff_report.base_gate_status}->{diff_report.head_gate_status}, "
+            f"max_residual_delta={diff_report.max_residual_delta:+d})."
+        )
+    else:
+        click.echo(rendered, nl=False)
+
+    if fail_on_regression and diff_report.has_regression:
+        sys.exit(1)
+
+
+@main.command()
+@click.argument("dataflow_yaml", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--scan-path",
+    "scan_paths",
+    multiple=True,
+    type=click.Path(exists=True, path_type=Path),
+    help="Code directory or OpenAPI/JSON Schema file(s) to scan (repeatable).",
+)
+@click.option(
+    "--changed-file",
+    "changed_files",
+    multiple=True,
+    type=str,
+    help="Changed file path from git diff for Path Drift Guard (repeatable).",
+)
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["md", "json", "pr-comment"], case_sensitive=False),
+    default="md",
+    show_default=True,
+    help="Output drift report format.",
+)
+@click.option(
+    "--output",
+    "-o",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write drift report to a file instead of stdout.",
+)
+@click.option(
+    "--rules-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Optional custom directory containing Policy-as-Code rules/*.yaml.",
+)
+@click.option(
+    "--fail-on-drift",
+    is_flag=True,
+    default=False,
+    help="Exit 1 when undeclared sensitive data categories are detected.",
+)
+def drift(
+    dataflow_yaml: Path,
+    scan_paths: tuple[Path, ...],
+    changed_files: tuple[str, ...],
+    output_format: str,
+    output_path: Path | None,
+    rules_dir: Path | None,
+    fail_on_drift: bool,
+) -> None:
+    """Detect undeclared sensitive data fields in Python models / OpenAPI schemas vs `dataflow.yaml`."""
+    try:
+        model = load_dataflow(dataflow_yaml)
+    except DataFlowValidationError as exc:
+        click.echo(f"[ERROR] {exc}", err=True)
+        sys.exit(2)
+
+    bundle = load_rule_bundle(rules_dir)
+    report = detect_drift(
+        model=model,
+        scan_paths=list(scan_paths),
+        changed_files=list(changed_files),
+        rule_bundle=bundle,
+        skip_paths={dataflow_yaml},
+    )
+
+    fmt = output_format.lower()
+    if fmt == "json":
+        rendered = render_drift_json(report)
+    elif fmt == "pr-comment":
+        rendered = render_drift_pr_comment(report)
+    else:
+        rendered = render_drift_markdown(report)
+
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(rendered, encoding="utf-8")
+        click.echo(
+            f"[DRIFT: {'DETECTED' if report.has_drift else 'CLEAN'}] "
+            f"Report written to {output_path} "
+            f"(scanned={report.scanned_files_count}, undeclared={len(report.undeclared_categories)})."
+        )
+    else:
+        click.echo(rendered, nl=False)
+
+    if fail_on_drift and report.has_drift:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

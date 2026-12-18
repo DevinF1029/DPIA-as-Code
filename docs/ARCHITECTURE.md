@@ -84,16 +84,16 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | `paths.py` | 统一文件系统资源定位 | `get_repo_root()`, `get_rules_dir()`, `get_examples_dir()`, `get_data_dir()`, `get_web_static_dir()` | 同时兼容源码运行、`DPIA_*` 环境变量覆盖与 `sys._MEIPASS` 打包路径 |
 | `config.py` | 集中式运行配置与本地密钥引导 | `AppConfig`, `load_config()`, `_load_or_create_local_secrets()` | 只读不可变模型（`frozen=True`）；端口、DB 路径、TTL、密钥统一收敛 |
-| `models/` | 领域输入输出强契约 | `DataFlowModel`, `AssessmentReport`, `HumanReviewSheet`, `RiskWaiver` | 全面启用 `extra="forbid"`；跨节点 ID 引用与循环边在声明期 fail-fast |
+| `models/` | 领域输入输出强契约 | `DataFlowModel`, `AssessmentReport`, `DiffReport`, `DriftReport`, `HumanReviewSheet`, `RiskWaiver` | 全面启用 `extra="forbid"`；跨节点 ID 引用与循环边在声明期 fail-fast |
 | `loader.py` / `schema_export.py` | YAML 解析与 Schema 导出 | `load_dataflow()`, `parse_dataflow_yaml()`, `export_json_schema()` | 从 Pydantic 模型单向派生 Draft 2020-12 JSON Schema，杜绝 Schema 漂移 |
-| `rules_loader.py` | Policy-as-Code 规则包加载与核验 | `RulePackBundle`, `load_rule_bundle()` | 加载核心 4 份规则与可选行业规则包（`cn_financial_nfra.yaml`），校验控制编号完整性 |
-| `engines/` | 五阶段分析与门禁决策引擎 | `assess_dataflow()`, `evaluate_red_lines()`, `evaluate_thresholds()`, `map_threats_and_score()`, `evaluate_gate()` | 无副作用纯函数设计，规则参数与业务逻辑分离 |
-| `reporter.py` | 审计报告与整改初始清单构建 | `render_markdown_report()`, `render_pr_comment()`, `build_default_remediations()`, `build_default_signoffs()` | 自动融合引擎输出与人工 `HumanReviewSheet`，编译无占位符交付文本 |
+| `rules_loader.py` | Policy-as-Code 规则包加载与核验 | `RulePackBundle`, `load_rule_bundle()` | 加载核心 4 份规则、行业包（`cn_financial_nfra.yaml`）与漂移词典（`drift_signatures.yaml`） |
+| `engines/` | 多阶段分析、Diff 与漂移引擎 | `assess_dataflow()`, `diff_dataflows()`, `detect_drift()`, `evaluate_red_lines()`, `evaluate_thresholds()`, `map_threats_and_score()`, `evaluate_gate()` | 无副作用纯函数设计，规则参数与业务逻辑分离 |
+| `reporter.py` | 审计报告、Diff/Drift 与整改构建 | `render_markdown_report()`, `render_pr_comment()`, `render_diff_*()`, `render_drift_*()` | 自动融合引擎输出与人工 `HumanReviewSheet`，编译无占位符交付文本 |
 | `security/` | 应用层加密与认证鉴权原语 | `FieldCipher`, `sha256_json()`, `hash_password()`, `verify_password()`, `issue_token()`, `verify_token()`, `compute_audit_hash()` | “本地轻量加密存证（Fernet）”与“认证/篡改可检测（scrypt + HMAC + SHA-256 链）”职责正交 |
 | `storage/` | SQLite 关系 + 密文混合仓储 | `SqliteRepository`, `DashboardSummary`, `AuditChainResult` | 短生命周期连接上下文、外键级联、索引查询字段明文化与大载荷密文隔离 |
 | `web/api.py` | FastAPI 应用工厂与 REST 接口 | `create_app()`, `app` | 依赖注入 `AppConfig` 便于测试隔离；无状态试算与有状态存档分离 |
 | `web/static/` | 零构建单页交互式前端 | `index.html`, `app.js` | Tailwind + Alpine.js + Mermaid + Marked；无 Webpack/Vite 构建链 |
-| `cli.py` | 命令行与 CI/CD 入口 | `dpia validate`, `dpia assess`, `dpia serve` | 明确退出码契约（`0=PASS/WARN`, `1=BLOCK`, `2=校验/环境错误`） |
+| `cli.py` | 命令行与 CI/CD 入口 | `dpia validate`, `dpia assess`, `dpia diff`, `dpia drift`, `dpia serve`, `dpia create-user` | 明确退出码契约（`0=PASS/WARN`, `1=BLOCK/Regression/Drift`, `2=校验/环境错误`） |
 
 ---
 

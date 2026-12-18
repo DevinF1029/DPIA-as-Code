@@ -48,6 +48,14 @@ class TestRulePackBundle(unittest.TestCase):
         # 4. Control catalog (25 controls across 6 domains, including PC-GOV-06)
         controls_by_id = bundle.control_catalog.by_id()
         self.assertEqual(len(controls_by_id), 25)
+
+        # 5. Drift signatures pack loaded & populated
+        self.assertIsNotNone(bundle.drift_signatures)
+        assert bundle.drift_signatures is not None
+        self.assertIn("face_embedding", bundle.drift_signatures.sensitive_field_signatures[next(
+            k for k in bundle.drift_signatures.sensitive_field_signatures if k.value == "biometric"
+        )])
+        self.assertGreaterEqual(len(bundle.drift_signatures.sensitive_code_path_globs), 5)
         self.assertIn("PC-GOV-06", controls_by_id)
         self.assertIn("PC-AI-01", controls_by_id)
         self.assertIn("PC-XBD-02", controls_by_id)

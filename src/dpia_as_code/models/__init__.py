@@ -32,6 +32,13 @@ from dpia_as_code.models.dataflow import (
     RiskWaiver,
     SystemMetadata,
 )
+from dpia_as_code.models.diff import (
+    ArchitectureDelta,
+    DiffReport,
+    FindingDelta,
+    ThresholdDelta,
+)
+from dpia_as_code.models.drift import DriftFinding, DriftReport
 from dpia_as_code.models.enums import (
     GDPR_SPECIAL_CATEGORIES,
     PIPL_SENSITIVE_CATEGORIES,
@@ -79,6 +86,11 @@ __all__ = [  # noqa: RUF022
     "SystemMetadata",
     # Output models
     "AssessmentReport",
+    "ArchitectureDelta",
+    "DiffReport",
+    "DriftFinding",
+    "DriftReport",
+    "FindingDelta",
     "GateDecision",
     "HumanReviewSheet",
     "JurisdictionThresholdResult",
@@ -90,6 +102,7 @@ __all__ = [  # noqa: RUF022
     "SignOffEntry",
     "ThreatFinding",
     "ThresholdAssessment",
+    "ThresholdDelta",
     "TriggeredCriterion",
     "WaiverEvaluation",
     # Enums & taxonomy sets

@@ -51,8 +51,10 @@ jobs:
     needs: unit-tests-and-schema
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (full history for base-branch diff)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -62,28 +64,102 @@ jobs:
       - name: Install DPIA-as-Code CLI
         run: pip install -e .
 
-      - name: Select target dataflow specification
-        id: select
-        shell: bash
-        run: |
-          if [ -n "${{ github.event.inputs.target_file }}" ]; then
-            echo "target=${{ github.event.inputs.target_file }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "target=examples/banking_retail_credit_ai.yaml" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Validate dataflow.yaml schema
-        run: dpia validate "${{ steps.select.outputs.target }}"
-
-      - name: Generate audit Markdown report & PR summary
+      - name: Discover changed specs, assess, run semantic diff & drift guard
         id: assess
         shell: bash
         run: |
           set +e
-          dpia assess "${{ steps.select.outputs.target }}" --format md --output artifacts/dpia_audit_report.md
-          GATE_EXIT=$?
-          dpia assess "${{ steps.select.outputs.target }}" --format pr-comment --no-fail --output artifacts/pr_comment.md
-          dpia assess "${{ steps.select.outputs.target }}" --format json --no-fail --output artifacts/dpia_report.json
+          mkdir -p artifacts
+          GATE_EXIT=0
+          TARGETS=()
+          CHANGED_FILES=()
+
+          if [ -n "${{ github.event.inputs.target_file }}" ]; then
+            TARGETS=("${{ github.event.inputs.target_file }}")
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.base_ref }}" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1 || true
+            while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              CHANGED_FILES+=("$f")
+              case "$f" in
+                examples/drift_demo/*) ;;
+                examples/*.yaml|examples/*.yml|*dataflow*.yaml|*dataflow*.yml)
+                  [ -f "$f" ] && TARGETS+=("$f")
+                  ;;
+              esac
+            done < <(git diff --name-only --diff-filter=AM "origin/${{ github.base_ref }}...HEAD")
+          fi
+
+          if [ ${#TARGETS[@]} -eq 0 ]; then
+            TARGETS=("examples/banking_retail_credit_ai.yaml")
+          fi
+
+          {
+            echo "## DPIA-as-Code PR 合规与防漂移门禁汇总"
+            echo ""
+            echo "| 评估目标 | 门禁结论 | 详情 |"
+            echo "| :--- | :---: | :--- |"
+          } > artifacts/pr_comment.md
+
+          DETAILS_MD=""
+          IDX=0
+          for TARGET in "${TARGETS[@]}"; do
+            IDX=$((IDX + 1))
+            SAFE_NAME=$(echo "$TARGET" | tr '/.' '__')
+            echo "Validating & assessing: $TARGET"
+            dpia validate "$TARGET"
+            VAL_EXIT=$?
+            if [ "$VAL_EXIT" -ne 0 ]; then
+              GATE_EXIT=$VAL_EXIT
+            fi
+
+            dpia assess "$TARGET" --format md --output "artifacts/${SAFE_NAME}_report.md" --no-fail
+            dpia assess "$TARGET" --format pr-comment --output "artifacts/${SAFE_NAME}_pr.md"
+            RC=$?
+            dpia assess "$TARGET" --format json --no-fail --output "artifacts/${SAFE_NAME}_report.json"
+
+            STATUS_BADGE="PASS"
+            if [ "$RC" -ne 0 ]; then
+              STATUS_BADGE="BLOCK (Exit $RC)"
+              GATE_EXIT=$RC
+            fi
+            echo "| \`$TARGET\` | **$STATUS_BADGE** | 见下方摘要与 Artifact |" >> artifacts/pr_comment.md
+
+            SUMMARY_BLOCK=$(cat "artifacts/${SAFE_NAME}_pr.md")
+            DETAILS_MD="${DETAILS_MD}\n\n---\n### 目标 ${IDX}：\`${TARGET}\`\n${SUMMARY_BLOCK}"
+
+            if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.base_ref }}" ]; then
+              if git cat-file -e "origin/${{ github.base_ref }}:${TARGET}" 2>/dev/null; then
+                git show "origin/${{ github.base_ref }}:${TARGET}" > "/tmp/base_${SAFE_NAME}.yaml"
+                dpia diff "/tmp/base_${SAFE_NAME}.yaml" "$TARGET" --format pr-comment --output "artifacts/${SAFE_NAME}_diff.md"
+                dpia diff "/tmp/base_${SAFE_NAME}.yaml" "$TARGET" --format json --output "artifacts/${SAFE_NAME}_diff.json"
+                DIFF_BLOCK=$(cat "artifacts/${SAFE_NAME}_diff.md")
+                DETAILS_MD="${DETAILS_MD}\n\n${DIFF_BLOCK}"
+              fi
+            fi
+          done
+
+          # Run Drift Guard across changed files in PR (when applicable)
+          PRIMARY_TARGET="${TARGETS[0]}"
+          DRIFT_COMMON_ARGS=("$PRIMARY_TARGET")
+          for cf in "${CHANGED_FILES[@]}"; do
+            DRIFT_COMMON_ARGS+=("--changed-file" "$cf")
+            if [ -f "$cf" ]; then
+              case "$cf" in
+                *.py|*.yaml|*.yml|*.json)
+                  DRIFT_COMMON_ARGS+=("--scan-path" "$cf")
+                  ;;
+              esac
+            fi
+          done
+          dpia drift "${DRIFT_COMMON_ARGS[@]}" --format pr-comment --output "artifacts/drift_pr.md"
+          dpia drift "${DRIFT_COMMON_ARGS[@]}" --format json --output "artifacts/drift_report.json" || true
+          if [ -f artifacts/drift_pr.md ]; then
+            DRIFT_BLOCK=$(cat artifacts/drift_pr.md)
+            DETAILS_MD="${DETAILS_MD}\n\n---\n${DRIFT_BLOCK}"
+          fi
+
+          printf "%b\n" "$DETAILS_MD" >> artifacts/pr_comment.md
           echo "gate_exit=${GATE_EXIT}" >> "$GITHUB_OUTPUT"
           exit 0
 
@@ -102,8 +178,13 @@ jobs:
           script: |
             const fs = require('fs');
             const marker = '<!-- dpia-as-code-pr-comment -->';
-            const summary = fs.readFileSync('artifacts/pr_comment.md', 'utf8');
-            const body = `${marker}\n${summary}\n\n> 📎 完整审计版 DPIA/PIA/FRIA 报告及 JSON 证据已上传至本次 Workflow Run 的 \`dpia-audit-report\` Artifact。`;
+            let summary = fs.readFileSync('artifacts/pr_comment.md', 'utf8');
+            const footer = '\n\n> 📎 完整审计版 DPIA/PIA/FRIA 报告、语义 Diff 与漂移 JSON 证据已上传至本次 Workflow Run 的 `dpia-audit-report` Artifact。';
+            const maxLen = 60000;
+            if (summary.length + marker.length + footer.length > maxLen) {
+              summary = summary.slice(0, maxLen - marker.length - footer.length - 60) + '\n\n*(内容过长已截断，完整明细请下载 Artifact)*';
+            }
+            const body = `${marker}\n${summary}${footer}`;
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,

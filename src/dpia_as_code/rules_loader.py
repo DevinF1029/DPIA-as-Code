@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from dpia_as_code.models.dataflow import ControlId
 from dpia_as_code.models.enums import (
+    DataCategory,
     DFDElementType,
     IndustrySector,
     Jurisdiction,
@@ -213,6 +214,19 @@ class SectorRulePack(_StrictRuleModel):
 
 
 # ----------------------------------------------------------------------
+# 6. Drift Signatures Pack (`rules/drift_signatures.yaml`)
+# ----------------------------------------------------------------------
+
+
+class DriftSignaturesPack(_StrictRuleModel):
+    schema_version: Literal["1.0"] = "1.0"
+    policy_ref: str
+    sensitive_field_signatures: dict[DataCategory, list[str]]
+    sensitive_code_path_globs: list[str] = Field(default_factory=list)
+    default_exclude_globs: list[str] = Field(default_factory=list)
+
+
+# ----------------------------------------------------------------------
 # Aggregated Rule Bundle with Cross-File Integrity Checks
 # ----------------------------------------------------------------------
 
@@ -225,6 +239,7 @@ class RulePackBundle(_StrictRuleModel):
     linddun_matrix: LinddunMatrixPack
     control_catalog: ControlCatalogPack
     sector_packs: dict[Jurisdiction, SectorRulePack] = Field(default_factory=dict)
+    drift_signatures: DriftSignaturesPack | None = None
 
     @model_validator(mode="after")
     def _validate_cross_references(self) -> RulePackBundle:
@@ -282,6 +297,11 @@ def load_rule_bundle(rules_dir: str | Path | None = None) -> RulePackBundle:
         fin_pack = SectorRulePack.model_validate(_load_yaml_file(fin_pack_path))
         sector_packs[fin_pack.jurisdiction] = fin_pack
 
+    drift_pack: DriftSignaturesPack | None = None
+    drift_pack_path = base / "drift_signatures.yaml"
+    if drift_pack_path.is_file():
+        drift_pack = DriftSignaturesPack.model_validate(_load_yaml_file(drift_pack_path))
+
     return RulePackBundle(
         red_lines=RedLinesPack.model_validate(_load_yaml_file(base / "red_lines.yaml")),
         thresholds=ThresholdsPack.model_validate(_load_yaml_file(base / "thresholds.yaml")),
@@ -292,4 +312,5 @@ def load_rule_bundle(rules_dir: str | Path | None = None) -> RulePackBundle:
             _load_yaml_file(base / "control_catalog.yaml")
         ),
         sector_packs=sector_packs,
+        drift_signatures=drift_pack,
     )

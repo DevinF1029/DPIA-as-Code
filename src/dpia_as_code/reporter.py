@@ -9,6 +9,8 @@ from jinja2 import Environment
 from dpia_as_code.models import (
     AssessmentReport,
     DataFlowModel,
+    DiffReport,
+    DriftReport,
     HumanReviewSheet,
     Jurisdiction,
     PETType,
@@ -353,3 +355,161 @@ def render_pr_comment(model: DataFlowModel, report: AssessmentReport) -> str:
 def render_json_report(report: AssessmentReport) -> str:
     """Serialize `AssessmentReport` as formatted JSON."""
     return report.model_dump_json(indent=2) + "\n"
+
+
+_DIFF_REPORT_TEMPLATE = """# DPIA-as-Code 架构与风险语义 Diff 报告
+
+* **对比系统**：`{{ diff.base_system_id }}` ({{ diff.base_system_name }}) → `{{ diff.head_system_id }}` ({{ diff.head_system_name }})
+* **门禁变化**：`{{ diff.base_gate_status.upper() }}` → **`{{ diff.head_gate_status.upper() }}`**
+* **最高残余分值变化**：`{{ diff.base_max_residual }}` → **`{{ diff.head_max_residual }}`** (`{{ "%+d"|format(diff.max_residual_delta) }}`)
+* **是否存在风险回退（Regression）**：`{{ "是 (REGRESSION)" if diff.has_regression else "否" }}`
+{% if diff.regression_reasons %}
+
+### 风险回退原因
+{% for r in diff.regression_reasons %}
+* {{ r }}
+{% endfor %}
+{% endif %}
+{% if diff.new_red_lines or diff.resolved_red_lines %}
+
+### 法定红线变化
+{% for rl in diff.new_red_lines %}
+* **[新增红线]** `{{ rl.red_line_id.value }}` (`{{ rl.rule_id }}`) — {{ rl.reason }}
+{% endfor %}
+{% for rl in diff.resolved_red_lines %}
+* **[已消除红线]** `{{ rl.red_line_id.value }}` (`{{ rl.rule_id }}`)
+{% endfor %}
+{% endif %}
+
+### 架构声明变更明细
+* **资产**：新增 `{{ arch.added_assets | join(', ') or '无' }}` ｜ 移除 `{{ arch.removed_assets | join(', ') or '无' }}` ｜ 敏感/分级升级 `{{ arch.upgraded_assets | join('; ') or '无' }}`
+* **实体 / 处理节点**：新增实体 `{{ arch.added_entities | join(', ') or '无' }}` ｜ 新增节点 `{{ arch.added_processes | join(', ') or '无' }}`
+* **数据流 / 弱化项**：新增跨境流 `{{ arch.new_cross_border_flows | join(', ') or '无' }}` ｜ 流弱化 `{{ arch.weakened_flows | join('; ') or '无' }}` ｜ 存储弱化 `{{ arch.weakened_stores | join('; ') or '无' }}`
+* **缓解控制变更**：{{ arch.mitigation_changes | join('; ') or '无' }}
+
+### 强制评估阈值变化
+* DPIA/PIA：`{{ diff.threshold_delta.dpia_changed[0] }} -> {{ diff.threshold_delta.dpia_changed[1] }}` ｜ FRIA：`{{ diff.threshold_delta.fria_changed[0] }} -> {{ diff.threshold_delta.fria_changed[1] }}` ｜ 重要数据：`{{ diff.threshold_delta.important_data_changed[0] }} -> {{ diff.threshold_delta.important_data_changed[1] }}` ｜ 银保专项：`{{ diff.threshold_delta.financial_changed[0] }} -> {{ diff.threshold_delta.financial_changed[1] }}`
+* 新增触发规则：`{{ diff.threshold_delta.newly_triggered_rules | join(', ') or '无' }}` ｜ 已消除规则：`{{ diff.threshold_delta.resolved_rules | join(', ') or '无' }}`
+
+### LINDDUN 威胁分值增量明细
+{% if changed_findings %}
+| 发现 ID | 变更类型 | 类别 | Base 残余 | Head 残余 | 分值变化 |
+| :--- | :---: | :--- | :---: | :---: | :---: |
+{% for f in changed_findings %}
+| `{{ f.finding_id }}` | `{{ f.change_type }}` | `{{ f.category.value }}` | {{ f.base_residual_score if f.base_residual_score is not none else '-' }} | {{ f.head_residual_score if f.head_residual_score is not none else '-' }} | `{{ "%+d"|format(f.score_delta) }}` |
+{% endfor %}
+{% else %}
+* 全部 LINDDUN 残余威胁分值无变化。
+{% endif %}
+"""
+
+_DIFF_PR_COMMENT_TEMPLATE = """### 语义风险 Diff（相对 base 分支）
+* **门禁与峰值**：`{{ diff.base_gate_status.upper() }} ({{ diff.base_max_residual }})` → **`{{ diff.head_gate_status.upper() }} ({{ diff.head_max_residual }}, {{ "%+d"|format(diff.max_residual_delta) }})`** ｜ Regression=`{{ "是" if diff.has_regression else "否" }}`
+{% if diff.regression_reasons %}
+* **回退原因**：{{ diff.regression_reasons | join('；') }}
+{% endif %}
+{% if arch.new_cross_border_flows or arch.upgraded_assets or arch.weakened_flows or arch.weakened_stores or arch.mitigation_changes %}
+* **关键结构变更**：新增跨境流={{ arch.new_cross_border_flows | join(', ') or '无' }}；资产升级={{ arch.upgraded_assets | join('; ') or '无' }}；弱化={{ (arch.weakened_flows + arch.weakened_stores) | join('; ') or '无' }}；控制={{ arch.mitigation_changes | join('; ') or '无' }}
+{% endif %}
+{% if changed_findings %}
+
+| 发现 ID | 变更 | Base → Head | 分值增量 |
+| :--- | :---: | :---: | :---: |
+{% for f in changed_findings %}
+| `{{ f.finding_id }}` | `{{ f.change_type }}` | {{ f.base_residual_score if f.base_residual_score is not none else '-' }} → {{ f.head_residual_score if f.head_residual_score is not none else '-' }} | `{{ "%+d"|format(f.score_delta) }}` |
+{% endfor %}
+{% endif %}
+"""
+
+_DRIFT_REPORT_TEMPLATE = """# DPIA-as-Code 架构漂移检测报告（Drift Guard）
+
+* **目标系统**：{{ drift.system_name }} (`{{ drift.system_id }}`)
+* **已扫描文件数**：`{{ drift.scanned_files_count }}`
+* **已声明敏感/数据类别**：`{{ drift.declared_categories | map(attribute='value') | join(', ') or '无' }}`
+* **检出未声明类别（漂移）**：`{{ drift.undeclared_categories | map(attribute='value') | join(', ') or '无' }}`
+* **是否存在代码/Schema 漂移**：`{{ "是 (DRIFT DETECTED)" if drift.has_drift else "否" }}`
+{% if drift.path_drift_warnings %}
+
+### 路径漂移提示（Path Drift Guard）
+{% for w in drift.path_drift_warnings %}
+* ⚠️ {{ w }}
+{% endfor %}
+{% endif %}
+
+### 字段级漂移明细
+{% if field_findings %}
+| 文件路径 | 位置 / Schema | 命中字段 | 推断类别 | 说明 |
+| :--- | :--- | :--- | :---: | :--- |
+{% for f in field_findings %}
+| `{{ f.file_path }}`{% if f.line_number %}:L{{ f.line_number }}{% endif %} | `{{ f.symbol_or_schema }}` | `{{ f.matched_field }}` | `{{ f.inferred_category.value if f.inferred_category else '-' }}` | {{ f.message }} |
+{% endfor %}
+{% else %}
+* 未检出未声明的敏感字段漂移。
+{% endif %}
+"""
+
+
+def render_diff_markdown(diff: DiffReport) -> str:
+    """Render full Markdown report for semantic diff."""
+    env = Environment(autoescape=False, trim_blocks=True, lstrip_blocks=True)
+    changed = [f for f in diff.finding_deltas if f.change_type != "unchanged"]
+    return (
+        env.from_string(_DIFF_REPORT_TEMPLATE)
+        .render(diff=diff, arch=diff.architecture_delta, changed_findings=changed)
+        .strip()
+        + "\n"
+    )
+
+
+def render_diff_pr_comment(diff: DiffReport) -> str:
+    """Render compact PR comment section for semantic diff."""
+    env = Environment(autoescape=False, trim_blocks=True, lstrip_blocks=True)
+    changed = [f for f in diff.finding_deltas if f.change_type != "unchanged"]
+    return (
+        env.from_string(_DIFF_PR_COMMENT_TEMPLATE)
+        .render(diff=diff, arch=diff.architecture_delta, changed_findings=changed)
+        .strip()
+        + "\n"
+    )
+
+
+def render_diff_json(diff: DiffReport) -> str:
+    """Serialize `DiffReport` as formatted JSON."""
+    return diff.model_dump_json(indent=2) + "\n"
+
+
+def render_drift_markdown(drift: DriftReport) -> str:
+    """Render Markdown report for Policy-Architecture Drift checks."""
+    env = Environment(autoescape=False, trim_blocks=True, lstrip_blocks=True)
+    field_findings = [f for f in drift.findings if f.drift_type == "undeclared_data_category"]
+    return (
+        env.from_string(_DRIFT_REPORT_TEMPLATE)
+        .render(drift=drift, field_findings=field_findings)
+        .strip()
+        + "\n"
+    )
+
+
+def render_drift_pr_comment(drift: DriftReport) -> str:
+    """Render compact PR comment section for drift checks."""
+    field_findings = [f for f in drift.findings if f.drift_type == "undeclared_data_category"]
+    lines = ["### 架构漂移检查（Policy-Architecture Drift Guard）"]
+    if drift.has_drift:
+        cats = ", ".join(c.value for c in drift.undeclared_categories)
+        lines.append(
+            f"* ❌ **检出未声明敏感数据类别**：`{cats}`（共扫描 `{drift.scanned_files_count}` 个文件，命中 `{len(field_findings)}` 处字段）"
+        )
+        for item in field_findings[:10]:
+            loc = f"{item.file_path}:L{item.line_number}" if item.line_number else item.file_path
+            cat_val = item.inferred_category.value if item.inferred_category else "-"
+            lines.append(f"  * `{loc}` (`{item.symbol_or_schema}.{item.matched_field}`) -> `{cat_val}`")
+    else:
+        lines.append(f"* ✅ 未检出未声明敏感字段漂移（扫描 `{drift.scanned_files_count}` 个文件）。")
+    for w in drift.path_drift_warnings:
+        lines.append(f"* ⚠️ **路径漂移提示**：{w}")
+    return "\n".join(lines) + "\n"
+
+
+def render_drift_json(drift: DriftReport) -> str:
+    """Serialize `DriftReport` as formatted JSON."""
+    return drift.model_dump_json(indent=2) + "\n"
