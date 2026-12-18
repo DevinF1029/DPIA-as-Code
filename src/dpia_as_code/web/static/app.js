@@ -151,11 +151,26 @@ function workbench() {
     saving: false,
     dashboard: null,
     dashLoading: false,
+    users: [],
+    passwordModal: false,
+    pwForm: { old_password: '', new_password: '', confirm_password: '' },
+    pwError: '',
+    newUserForm: { username: '', display_name: '', role: 'reporter', password: '' },
+    newUserError: '',
     _pendingAction: null,
     _timer: null,
     _seq: 0,
     _syncingReview: false,
     dfdSvg: '',
+
+    roleLabel(role) {
+      return { dpo: '2LoD DPO', reporter: '1LoD 填报人', auditor: '3LoD 审计员' }[role] || role;
+    },
+    hasPerm(perm) {
+      if (!this.user) return false;
+      if (Array.isArray(this.user.permissions)) return this.user.permissions.includes(perm);
+      return this.user.role === 'dpo';
+    },
 
     async init() {
       mermaid.initialize({
@@ -275,6 +290,10 @@ function workbench() {
           this.loginModal = true;
           return;
         }
+        if (res.status === 403) {
+          this.notify(data.message || '当前角色无权提交或保存评估档案');
+          return;
+        }
         if (!res.ok) {
           this.errors = data.errors || [data.message || '存档失败'];
           this.notify('保存失败：请先修正架构校验错误');
@@ -308,10 +327,73 @@ function workbench() {
           this.loginModal = true;
           return;
         }
-        if (res.ok) this.dashboard = await res.json();
+        if (res.ok) {
+          this.dashboard = await res.json();
+          if (this.hasPerm('user:manage')) await this.loadAdminUsers();
+        }
       } finally {
         this.dashLoading = false;
       }
+    },
+    async loadAdminUsers() {
+      const res = await fetch('/api/admin/users');
+      if (res.ok) {
+        const data = await res.json();
+        this.users = data.users || [];
+      }
+    },
+    async createAdminUser() {
+      this.newUserError = '';
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.newUserForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.newUserError = data.message || '创建用户失败';
+        return;
+      }
+      this.newUserForm = { username: '', display_name: '', role: 'reporter', password: '' };
+      this.notify(`已创建用户 ${data.user.username} (${data.user.role})`);
+      await this.loadAdminUsers();
+    },
+    async toggleUserActive(targetUser) {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUser.username)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !targetUser.is_active }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.notify(data.message || '更新账号状态失败');
+        return;
+      }
+      this.notify(`${targetUser.username} 已${data.user.is_active ? '启用' : '停用（旧会话已吊销）'}`);
+      await this.loadAdminUsers();
+    },
+    async submitChangePassword() {
+      this.pwError = '';
+      if (this.pwForm.new_password !== this.pwForm.confirm_password) {
+        this.pwError = '两次输入的新口令不一致';
+        return;
+      }
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          old_password: this.pwForm.old_password,
+          new_password: this.pwForm.new_password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.pwError = data.message || '修改密码失败';
+        return;
+      }
+      this.passwordModal = false;
+      this.pwForm = { old_password: '', new_password: '', confirm_password: '' };
+      this.notify('密码修改成功，旧设备令牌已自动吊销');
     },
     async loadArchivedAssessment(recordId) {
       const res = await fetch(`/api/assessments/${encodeURIComponent(recordId)}`);
@@ -336,8 +418,10 @@ function workbench() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus, evidence: rem.evidence }),
       });
+      const data = await res.json();
       if (!res.ok) {
-        this.notify('更新整改状态失败');
+        this.notify(data.message || '更新整改状态失败');
+        await this.loadDashboard();
         return;
       }
       this.notify(`${rem.rem_id} 已更新为 ${newStatus}`);

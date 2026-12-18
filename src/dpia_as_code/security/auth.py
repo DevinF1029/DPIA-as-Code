@@ -91,6 +91,7 @@ class TokenPayload:
     role: str
     display_name: str
     exp: int
+    ver: int = 1
 
 
 def hash_password(password: str) -> str:
@@ -149,6 +150,7 @@ def issue_token(
     secret: str,
     ttl_hours: int = 24,
     now: int | None = None,
+    ver: int = 1,
 ) -> str:
     """Issue an HMAC-SHA256 signed session token (`payload_b64.sig_b64`)."""
     if not secret:
@@ -159,6 +161,7 @@ def issue_token(
         "role": role,
         "display_name": display_name,
         "exp": issued_at + max(1, ttl_hours) * 3600,
+        "ver": int(ver),
     }
     payload_b64 = _b64u_encode(
         json.dumps(payload_dict, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -194,6 +197,7 @@ def verify_token(token: str, secret: str, now: int | None = None) -> TokenPayloa
             role=str(claims["role"]),
             display_name=str(claims["display_name"]),
             exp=int(claims["exp"]),
+            ver=int(claims.get("ver", 1)),
         )
     except Exception as exc:
         raise AuthTokenError("Corrupted session token claims.") from exc

@@ -170,6 +170,31 @@ class TestSqliteRepository(unittest.TestCase):
         self.assertFalse(broken.valid)
         self.assertEqual(broken.broken_at_id, 1)
 
+    def test_pre_rbac_schema_migration_adds_active_and_token_version(self) -> None:
+        pre_db = Path(self.tmp_dir.name) / "legacy_pre_rbac.db"
+        conn = sqlite3.connect(pre_db)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        migrated = SqliteRepository(pre_db, encryption_key=self.key)
+        u = migrated.create_user("aud_legacy", "Legacy#StrongPass1", "Auditor", role="auditor")
+        self.assertTrue(u.is_active)
+        self.assertEqual(u.token_version, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

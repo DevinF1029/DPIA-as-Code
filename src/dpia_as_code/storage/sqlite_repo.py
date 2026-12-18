@@ -25,8 +25,10 @@ from dpia_as_code.reporter import build_default_remediations
 from dpia_as_code.security import (
     GENESIS_AUDIT_HASH,
     FieldCipher,
+    build_field_aad,
     compute_audit_hash,
     hash_password,
+    parse_role,
     sha256_json,
     validate_password_strength,
     verify_password,
@@ -39,6 +41,8 @@ CREATE TABLE IF NOT EXISTS users (
     display_name TEXT NOT NULL,
     role TEXT NOT NULL,
     password_hash TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    token_version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
 
@@ -118,6 +122,18 @@ class UserRecord(BaseModel):
     username: str
     display_name: str
     role: str
+    is_active: bool = True
+    token_version: int = 1
+    created_at: str = ""
+
+
+class KeyRotationResult(BaseModel):
+    total_rows: int
+    reencrypted_rows: int
+    skipped_rows: int
+    active_kid: str
+    algorithm: str
+    dry_run: bool = False
 
 
 class AssessmentSummary(BaseModel):
@@ -209,6 +225,8 @@ class DashboardSummary(BaseModel):
     open_remediations: list[RemediationRecord] = Field(default_factory=list)
     recent_audit_logs: list[AuditLogRecord] = Field(default_factory=list)
     audit_chain: AuditChainResult
+    cipher_algorithm: str = "AES-256-GCM+HKDF-SHA256+AAD"
+    active_kid: str = ""
 
 
 # ----------------------------------------------------------------------
@@ -217,13 +235,26 @@ class DashboardSummary(BaseModel):
 
 
 class SqliteRepository:
-    """Thread-safe SQLite repository with application-layer field encryption."""
+    """Thread-safe SQLite repository with application-layer AES-256-GCM+AAD field encryption."""
 
-    def __init__(self, db_path: str | Path, encryption_key: str) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        encryption_key: str,
+        previous_encryption_keys: tuple[str, ...] | list[str] = (),
+    ) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._cipher = FieldCipher(encryption_key)
+        self._cipher = FieldCipher(encryption_key, previous_keys=previous_encryption_keys)
         self._init_schema()
+
+    @property
+    def active_kid(self) -> str:
+        return self._cipher.active_kid
+
+    @property
+    def cipher_algorithm(self) -> str:
+        return self._cipher.algorithm_spec
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -242,6 +273,35 @@ class SqliteRepository:
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA_SQL)
+            # Idempotent migration for pre-RBAC databases
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "is_active" not in cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
+                )
+            if "token_version" not in cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"
+                )
+
+    @staticmethod
+    def _assessment_aad(record_id: str, column: str, system_id: str) -> bytes:
+        return build_field_aad("assessments", record_id, column, system_id)
+
+    @staticmethod
+    def _row_to_user(row: sqlite3.Row) -> UserRecord:
+        return UserRecord(
+            id=int(row["id"]),
+            username=row["username"],
+            display_name=row["display_name"],
+            role=row["role"],
+            is_active=bool(row["is_active"]),
+            token_version=int(row["token_version"]),
+            created_at=row["created_at"],
+        )
 
     def user_count(self) -> int:
         with self._connect() as conn:
@@ -280,25 +340,134 @@ class SqliteRepository:
         )
         return entry_hash
 
+    def append_security_audit(
+        self,
+        actor: str,
+        action: str,
+        target_id: str,
+        details: dict[str, Any],
+    ) -> str:
+        """Append a standalone security event to the SHA-256 hash-chained audit log."""
+        now = self._utc_now()
+        with self._connect() as conn:
+            return self._append_audit_in_tx(
+                conn,
+                actor=actor,
+                action=action,
+                target_id=target_id,
+                details=details,
+                created_at=now,
+            )
+
     # ------------------------------------------------------------------
     # Users & Authentication
     # ------------------------------------------------------------------
 
     def authenticate_user(self, username: str, password: str) -> UserRecord | None:
-        """Verify username and scrypt password hash, returning `UserRecord` if valid."""
+        """Verify username, active status, and scrypt password hash."""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, username, display_name, role, password_hash FROM users WHERE username = ?",
+                "SELECT id, username, display_name, role, password_hash, is_active, token_version, created_at "
+                "FROM users WHERE username = ?",
                 (username,),
             ).fetchone()
-        if not row or not verify_password(password, row["password_hash"]):
+        if not row or not bool(row["is_active"]):
             return None
-        return UserRecord(
-            id=row["id"],
-            username=row["username"],
-            display_name=row["display_name"],
-            role=row["role"],
-        )
+        if not verify_password(password, row["password_hash"]):
+            return None
+        return self._row_to_user(row)
+
+    def get_user_by_username(self, username: str) -> UserRecord | None:
+        """Fetch live user state (including `is_active` and `token_version`)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, username, display_name, role, is_active, token_version, created_at "
+                "FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+        return self._row_to_user(row) if row else None
+
+    def list_users(self) -> list[UserRecord]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, username, display_name, role, is_active, token_version, created_at "
+                "FROM users ORDER BY id ASC"
+            ).fetchall()
+        return [self._row_to_user(r) for r in rows]
+
+    def set_user_active(
+        self, username: str, is_active: bool, actor: str
+    ) -> UserRecord | None:
+        """Enable or disable a user and bump `token_version` to revoke active sessions."""
+        now = self._utc_now()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id, username, is_active FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            if existing is None:
+                return None
+            conn.execute(
+                "UPDATE users SET is_active = ?, token_version = token_version + 1 WHERE username = ?",
+                (1 if is_active else 0, username),
+            )
+            self._append_audit_in_tx(
+                conn,
+                actor=actor,
+                action="ACTIVATE_USER" if is_active else "DEACTIVATE_USER",
+                target_id=username,
+                details={"is_active": is_active},
+                created_at=now,
+            )
+            updated = conn.execute(
+                "SELECT id, username, display_name, role, is_active, token_version, created_at "
+                "FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+        return self._row_to_user(updated)
+
+    def change_password(
+        self,
+        username: str,
+        old_password: str | None,
+        new_password: str,
+        actor: str,
+        *,
+        require_old: bool = True,
+    ) -> UserRecord | None:
+        """Update password after policy check and bump `token_version` to revoke prior tokens."""
+        validate_password_strength(new_password)
+        now = self._utc_now()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, username, password_hash FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+            if row is None:
+                return None
+            if require_old and (
+                not old_password or not verify_password(old_password, row["password_hash"])
+            ):
+                raise ValueError("当前密码不正确。")
+            new_hash = hash_password(new_password)
+            conn.execute(
+                "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE username = ?",
+                (new_hash, username),
+            )
+            self._append_audit_in_tx(
+                conn,
+                actor=actor,
+                action="CHANGE_PASSWORD",
+                target_id=username,
+                details={"self_service": actor == username},
+                created_at=now,
+            )
+            updated = conn.execute(
+                "SELECT id, username, display_name, role, is_active, token_version, created_at "
+                "FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+        return self._row_to_user(updated)
 
     def create_user(
         self,
@@ -312,8 +481,7 @@ class SqliteRepository:
         clean_user = username.strip()
         if not clean_user:
             raise ValueError("用户名不能为空。")
-        if role not in ("dpo", "reporter"):
-            raise ValueError("角色必须是 'dpo' 或 'reporter'。")
+        normalized_role = parse_role(role).value
         validate_password_strength(password)
         clean_name = display_name.strip() or clean_user
         now = self._utc_now()
@@ -325,20 +493,28 @@ class SqliteRepository:
             if existing is not None:
                 raise ValueError(f"用户 '{clean_user}' 已存在。")
             cur = conn.execute(
-                "INSERT INTO users (username, display_name, role, password_hash, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (clean_user, clean_name, role, pw_hash, now),
+                "INSERT INTO users (username, display_name, role, password_hash, is_active, token_version, created_at) "
+                "VALUES (?, ?, ?, ?, 1, 1, ?)",
+                (clean_user, clean_name, normalized_role, pw_hash, now),
             )
             self._append_audit_in_tx(
                 conn,
                 actor=actor,
                 action="CREATE_USER",
                 target_id=clean_user,
-                details={"role": role},
+                details={"role": normalized_role},
                 created_at=now,
             )
             user_id = int(cur.lastrowid)
-        return UserRecord(id=user_id, username=clean_user, display_name=clean_name, role=role)
+        return UserRecord(
+            id=user_id,
+            username=clean_user,
+            display_name=clean_name,
+            role=normalized_role,
+            is_active=True,
+            token_version=1,
+            created_at=now,
+        )
 
     # ------------------------------------------------------------------
     # Assessments & Remediations
@@ -376,10 +552,19 @@ class SqliteRepository:
             for w in model.metadata.risk_waivers
         ]
 
-        encrypted_spec = self._cipher.encrypt_json(spec_dict)
-        encrypted_review = self._cipher.encrypt_json(review_dict)
-        encrypted_report = self._cipher.encrypt_json(report_dict)
-        encrypted_markdown = self._cipher.encrypt_text(markdown)
+        sys_id = model.metadata.system_id
+        encrypted_spec = self._cipher.encrypt_json(
+            spec_dict, aad=self._assessment_aad(record_id, "encrypted_spec", sys_id)
+        )
+        encrypted_review = self._cipher.encrypt_json(
+            review_dict, aad=self._assessment_aad(record_id, "encrypted_review", sys_id)
+        )
+        encrypted_report = self._cipher.encrypt_json(
+            report_dict, aad=self._assessment_aad(record_id, "encrypted_report", sys_id)
+        )
+        encrypted_markdown = self._cipher.encrypt_text(
+            markdown, aad=self._assessment_aad(record_id, "encrypted_markdown", sys_id)
+        )
 
         remediations = (
             sheet.remediations if sheet.remediations else build_default_remediations(report)
@@ -492,19 +677,26 @@ class SqliteRepository:
         )
 
     def list_assessments(
-        self, limit: int = 50, system_id: str | None = None
+        self,
+        limit: int = 50,
+        system_id: str | None = None,
+        submitted_by: str | None = None,
     ) -> list[AssessmentSummary]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if system_id:
+            clauses.append("system_id = ?")
+            params.append(system_id)
+        if submitted_by:
+            clauses.append("submitted_by = ?")
+            params.append(submitted_by)
+        where_sql = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+        params.append(limit)
         with self._connect() as conn:
-            if system_id:
-                rows = conn.execute(
-                    "SELECT * FROM assessments WHERE system_id = ? ORDER BY created_at DESC LIMIT ?",
-                    (system_id, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM assessments ORDER BY created_at DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
+            rows = conn.execute(
+                f"SELECT * FROM assessments {where_sql}ORDER BY created_at DESC LIMIT ?",
+                params,
+            ).fetchall()
         return [self._row_to_summary(r) for r in rows]
 
     def get_assessment(self, assessment_id: str) -> AssessmentDetail | None:
@@ -515,12 +707,113 @@ class SqliteRepository:
         if not row:
             return None
         summary = self._row_to_summary(row)
+        record_id = str(row["id"])
+        sys_id = str(row["system_id"])
         return AssessmentDetail(
             **summary.model_dump(),
-            spec=self._cipher.decrypt_json(row["encrypted_spec"]),
-            review=self._cipher.decrypt_json(row["encrypted_review"]),
-            report=self._cipher.decrypt_json(row["encrypted_report"]),
-            markdown=self._cipher.decrypt_text(row["encrypted_markdown"]),
+            spec=self._cipher.decrypt_json(
+                row["encrypted_spec"],
+                aad=self._assessment_aad(record_id, "encrypted_spec", sys_id),
+            ),
+            review=self._cipher.decrypt_json(
+                row["encrypted_review"],
+                aad=self._assessment_aad(record_id, "encrypted_review", sys_id),
+            ),
+            report=self._cipher.decrypt_json(
+                row["encrypted_report"],
+                aad=self._assessment_aad(record_id, "encrypted_report", sys_id),
+            ),
+            markdown=self._cipher.decrypt_text(
+                row["encrypted_markdown"],
+                aad=self._assessment_aad(record_id, "encrypted_markdown", sys_id),
+            ),
+        )
+
+    def rotate_encryption_keys(
+        self, actor: str = "cli", dry_run: bool = False
+    ) -> KeyRotationResult:
+        """Re-encrypt legacy v1 or retired-kid v2 assessment ciphertexts to the active key + AAD."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, system_id, encrypted_spec, encrypted_review, encrypted_report, encrypted_markdown "
+                "FROM assessments ORDER BY created_at ASC"
+            ).fetchall()
+            reencrypted = 0
+            skipped = 0
+            for row in rows:
+                cols = (
+                    "encrypted_spec",
+                    "encrypted_review",
+                    "encrypted_report",
+                    "encrypted_markdown",
+                )
+                if not any(self._cipher.needs_rekey(row[c]) for c in cols):
+                    skipped += 1
+                    continue
+                record_id = str(row["id"])
+                sys_id = str(row["system_id"])
+                spec_pt = self._cipher.decrypt_text(
+                    row["encrypted_spec"],
+                    aad=self._assessment_aad(record_id, "encrypted_spec", sys_id),
+                )
+                review_pt = self._cipher.decrypt_text(
+                    row["encrypted_review"],
+                    aad=self._assessment_aad(record_id, "encrypted_review", sys_id),
+                )
+                report_pt = self._cipher.decrypt_text(
+                    row["encrypted_report"],
+                    aad=self._assessment_aad(record_id, "encrypted_report", sys_id),
+                )
+                md_pt = self._cipher.decrypt_text(
+                    row["encrypted_markdown"],
+                    aad=self._assessment_aad(record_id, "encrypted_markdown", sys_id),
+                )
+                if not dry_run:
+                    conn.execute(
+                        "UPDATE assessments SET encrypted_spec = ?, encrypted_review = ?, "
+                        "encrypted_report = ?, encrypted_markdown = ? WHERE id = ?",
+                        (
+                            self._cipher.encrypt_text(
+                                spec_pt,
+                                aad=self._assessment_aad(record_id, "encrypted_spec", sys_id),
+                            ),
+                            self._cipher.encrypt_text(
+                                review_pt,
+                                aad=self._assessment_aad(record_id, "encrypted_review", sys_id),
+                            ),
+                            self._cipher.encrypt_text(
+                                report_pt,
+                                aad=self._assessment_aad(record_id, "encrypted_report", sys_id),
+                            ),
+                            self._cipher.encrypt_text(
+                                md_pt,
+                                aad=self._assessment_aad(record_id, "encrypted_markdown", sys_id),
+                            ),
+                            record_id,
+                        ),
+                    )
+                reencrypted += 1
+            if reencrypted > 0 and not dry_run:
+                self._append_audit_in_tx(
+                    conn,
+                    actor=actor,
+                    action="ROTATE_ENCRYPTION_KEYS",
+                    target_id=self.active_kid,
+                    details={
+                        "total_rows": len(rows),
+                        "reencrypted_rows": reencrypted,
+                        "skipped_rows": skipped,
+                        "algorithm": self.cipher_algorithm,
+                    },
+                    created_at=self._utc_now(),
+                )
+        return KeyRotationResult(
+            total_rows=len(rows),
+            reencrypted_rows=reencrypted,
+            skipped_rows=skipped,
+            active_kid=self.active_kid,
+            algorithm=self.cipher_algorithm,
+            dry_run=dry_run,
         )
 
     @staticmethod
@@ -557,6 +850,21 @@ class SqliteRepository:
                     (limit,),
                 ).fetchall()
         return [self._row_to_remediation(r) for r in rows]
+
+    def get_remediation_context(
+        self, remediation_db_id: int
+    ) -> tuple[RemediationRecord, str] | None:
+        """Fetch a remediation record along with the submitting owner of its parent assessment."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT r.*, a.submitted_by AS assessment_submitted_by "
+                "FROM remediations r JOIN assessments a ON r.assessment_id = a.id "
+                "WHERE r.id = ?",
+                (remediation_db_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return self._row_to_remediation(row), str(row["assessment_submitted_by"])
 
     def update_remediation_status(
         self,
@@ -656,14 +964,34 @@ class SqliteRepository:
             reason="所有审计日志哈希链校验完整无篡改。" if rows else "暂无审计日志记录。",
         )
 
-    def get_dashboard_summary(self, as_of: date | None = None) -> DashboardSummary:
-        """Aggregate enterprise-wide DPIA governance metrics from SQLite."""
+    def get_dashboard_summary(
+        self,
+        as_of: date | None = None,
+        *,
+        submitted_by: str | None = None,
+        include_audit_logs: bool = True,
+    ) -> DashboardSummary:
+        """Aggregate DPIA governance metrics from SQLite, scoped by caller role when needed."""
         ref_date = as_of or date.today()
         with self._connect() as conn:
-            all_rows = conn.execute(
-                "SELECT * FROM assessments ORDER BY created_at DESC"
-            ).fetchall()
-            rem_rows = conn.execute("SELECT * FROM remediations ORDER BY id DESC").fetchall()
+            if submitted_by:
+                all_rows = conn.execute(
+                    "SELECT * FROM assessments WHERE submitted_by = ? ORDER BY created_at DESC",
+                    (submitted_by,),
+                ).fetchall()
+                rem_rows = conn.execute(
+                    "SELECT r.* FROM remediations r "
+                    "JOIN assessments a ON r.assessment_id = a.id "
+                    "WHERE a.submitted_by = ? ORDER BY r.id DESC",
+                    (submitted_by,),
+                ).fetchall()
+            else:
+                all_rows = conn.execute(
+                    "SELECT * FROM assessments ORDER BY created_at DESC"
+                ).fetchall()
+                rem_rows = conn.execute(
+                    "SELECT * FROM remediations ORDER BY id DESC"
+                ).fetchall()
 
         gate_counts: dict[Literal["pass", "warn", "block"], int] = {
             "pass": 0,
@@ -725,6 +1053,8 @@ class SqliteRepository:
             expiring_waivers=sorted(expiring_waivers, key=lambda x: x.days_remaining),
             recent_assessments=[self._row_to_summary(r) for r in all_rows[:20]],
             open_remediations=open_rems,
-            recent_audit_logs=self.list_audit_logs(limit=20),
+            recent_audit_logs=self.list_audit_logs(limit=20) if include_audit_logs else [],
             audit_chain=self.verify_audit_chain(),
+            cipher_algorithm=self.cipher_algorithm,
+            active_kid=self.active_kid,
         )

@@ -55,11 +55,18 @@ from dpia_as_code.reporter import (
 )
 from dpia_as_code.rules_loader import RulePackBundle, load_rule_bundle
 from dpia_as_code.security import (
+    AuthorizationError,
     AuthTokenError,
     LoginRateLimiter,
+    Permission,
     TokenPayload,
+    can_access_assessment,
+    has_permission,
     issue_token,
+    permissions_for_role,
+    require_permission,
     sha256_json,
+    validate_remediation_transition,
     verify_token,
 )
 from dpia_as_code.storage import SqliteRepository
@@ -334,6 +341,22 @@ class RemediationUpdateRequest(BaseModel):
     evidence: str | None = None
 
 
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class AdminCreateUserRequest(BaseModel):
+    username: str
+    display_name: str = ""
+    role: Literal["reporter", "dpo", "auditor"] = "reporter"
+    password: str
+
+
+class AdminUpdateUserRequest(BaseModel):
+    is_active: bool
+
+
 # ----------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------
@@ -408,7 +431,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     static_dir = get_web_static_dir()
     examples_dir = cfg.examples_dir
-    repo = SqliteRepository(cfg.db_path, encryption_key=cfg.encryption_key)
+    repo = SqliteRepository(
+        cfg.db_path,
+        encryption_key=cfg.encryption_key,
+        previous_encryption_keys=cfg.previous_encryption_keys,
+    )
     rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=300)
 
     app = FastAPI(
@@ -428,9 +455,21 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if not token:
             return None
         try:
-            return verify_token(token, secret=cfg.auth_secret)
+            payload = verify_token(token, secret=cfg.auth_secret)
         except AuthTokenError:
             return None
+        live_user = repo.get_user_by_username(payload.username)
+        if live_user is None or not live_user.is_active:
+            return None
+        if live_user.token_version != payload.ver:
+            return None
+        return TokenPayload(
+            username=live_user.username,
+            role=live_user.role,
+            display_name=live_user.display_name,
+            exp=payload.exp,
+            ver=live_user.token_version,
+        )
 
     def _require_user(request: Request) -> TokenPayload:
         user = _current_user(request)
@@ -439,6 +478,37 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 status_code=401,
                 detail={"message": "请先登录后再访问评估档案与治理看板"},
             )
+        return user
+
+    def _deny_with_audit(
+        actor: str,
+        target_id: str,
+        reason: str,
+        extra: dict[str, Any] | None = None,
+    ) -> HTTPException:
+        repo.append_security_audit(
+            actor=actor,
+            action="AUTHZ_DENIED",
+            target_id=target_id,
+            details={"reason": reason, **(extra or {})},
+        )
+        return HTTPException(status_code=403, detail={"message": reason})
+
+    def _require_perm(
+        request: Request,
+        perm: Permission,
+        target_id: str = "",
+    ) -> TokenPayload:
+        user = _require_user(request)
+        try:
+            require_permission(user.role, perm)
+        except AuthorizationError as exc:
+            raise _deny_with_audit(
+                actor=user.username,
+                target_id=target_id or str(request.url.path),
+                reason=str(exc),
+                extra={"role": user.role, "permission": perm.value},
+            ) from exc
         return user
 
     @app.exception_handler(HTTPException)
@@ -581,8 +651,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             display_name=user.display_name,
             secret=cfg.auth_secret,
             ttl_hours=cfg.token_ttl_hours,
+            ver=user.token_version,
         )
-        resp = JSONResponse(content={"user": user.model_dump(), "needs_setup": False})
+        user_payload = {
+            **user.model_dump(),
+            "permissions": sorted(p.value for p in permissions_for_role(user.role)),
+        }
+        resp = JSONResponse(content={"user": user_payload, "needs_setup": False})
         resp.set_cookie(
             key=_SESSION_COOKIE,
             value=token,
@@ -617,8 +692,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             display_name=user.display_name,
             secret=cfg.auth_secret,
             ttl_hours=cfg.token_ttl_hours,
+            ver=user.token_version,
         )
-        resp = JSONResponse(content={"user": user.model_dump(), "needs_setup": False})
+        user_payload = {
+            **user.model_dump(),
+            "permissions": sorted(p.value for p in permissions_for_role(user.role)),
+        }
+        resp = JSONResponse(content={"user": user_payload, "needs_setup": False})
         resp.set_cookie(
             key=_SESSION_COOKIE,
             value=token,
@@ -648,12 +728,98 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "username": user.username,
                 "role": user.role,
                 "display_name": user.display_name,
+                "permissions": sorted(p.value for p in permissions_for_role(user.role)),
             },
         }
 
+    @app.post("/api/auth/change-password")
+    async def auth_change_password(
+        req: ChangePasswordRequest, request: Request
+    ) -> JSONResponse:
+        user = _require_user(request)
+        try:
+            updated = repo.change_password(
+                username=user.username,
+                old_password=req.old_password,
+                new_password=req.new_password,
+                actor=user.username,
+                require_old=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail={"message": "用户不存在"})
+        new_token = issue_token(
+            username=updated.username,
+            role=updated.role,
+            display_name=updated.display_name,
+            secret=cfg.auth_secret,
+            ttl_hours=cfg.token_ttl_hours,
+            ver=updated.token_version,
+        )
+        resp = JSONResponse(
+            content={"ok": True, "token_version": updated.token_version}
+        )
+        resp.set_cookie(
+            key=_SESSION_COOKIE,
+            value=new_token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+            max_age=cfg.token_ttl_hours * 3600,
+        )
+        return resp
+
+    @app.get("/api/admin/users")
+    async def admin_list_users(request: Request) -> dict[str, Any]:
+        _require_perm(request, Permission.USER_MANAGE, "admin:users")
+        return {
+            "users": [u.model_dump(mode="json") for u in repo.list_users()],
+        }
+
+    @app.post("/api/admin/users", status_code=201)
+    async def admin_create_user(
+        req: AdminCreateUserRequest, request: Request
+    ) -> dict[str, Any]:
+        actor = _require_perm(
+            request, Permission.USER_MANAGE, f"admin:users:{req.username}"
+        )
+        try:
+            created = repo.create_user(
+                username=req.username,
+                password=req.password,
+                display_name=req.display_name or req.username,
+                role=req.role,
+                actor=actor.username,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+        return {"user": created.model_dump(mode="json")}
+
+    @app.patch("/api/admin/users/{username}")
+    async def admin_update_user(
+        username: str, req: AdminUpdateUserRequest, request: Request
+    ) -> dict[str, Any]:
+        actor = _require_perm(
+            request, Permission.USER_MANAGE, f"admin:users:{username}"
+        )
+        if username == actor.username and not req.is_active:
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "安全保护：不可停用当前登录的 DPO 账号"},
+            )
+        updated = repo.set_user_active(
+            username=username, is_active=req.is_active, actor=actor.username
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=404, detail={"message": f"用户 '{username}' 不存在"}
+            )
+        return {"user": updated.model_dump(mode="json")}
+
     @app.post("/api/assessments", status_code=201)
     async def create_assessment(req: SpecRequest, request: Request) -> dict[str, Any]:
-        user = _require_user(request)
+        user = _require_perm(request, Permission.ASSESSMENT_CREATE, "assessments")
         model = _validate_spec(req.spec)
         bundle = _bundle_for(cfg.rules_dir)
         report = assess_dataflow(model, rule_bundle=bundle, as_of=req.as_of)
@@ -679,17 +845,38 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         limit: int = 50,
         system_id: str | None = None,
     ) -> dict[str, Any]:
-        _require_user(request)
-        items = repo.list_assessments(limit=max(1, min(200, limit)), system_id=system_id)
+        user = _require_user(request)
+        if has_permission(user.role, Permission.ASSESSMENT_READ_ALL):
+            scoped_owner: str | None = None
+        elif has_permission(user.role, Permission.ASSESSMENT_READ_OWN):
+            scoped_owner = user.username
+        else:
+            raise _deny_with_audit(
+                user.username,
+                "assessments",
+                f"角色 '{user.role}' 无权查看评估档案",
+            )
+        items = repo.list_assessments(
+            limit=max(1, min(200, limit)),
+            system_id=system_id,
+            submitted_by=scoped_owner,
+        )
         return {"items": [item.model_dump(mode="json") for item in items]}
 
     @app.get("/api/assessments/{assessment_id}")
     async def get_assessment(assessment_id: str, request: Request) -> dict[str, Any]:
-        _require_user(request)
+        user = _require_user(request)
         detail = repo.get_assessment(assessment_id)
         if detail is None:
             raise HTTPException(
                 status_code=404, detail={"message": f"评估档案 '{assessment_id}' 不存在"}
+            )
+        if not can_access_assessment(user.role, user.username, detail.submitted_by):
+            raise _deny_with_audit(
+                actor=user.username,
+                target_id=assessment_id,
+                reason=f"越权访问拒绝（OWASP API1 BOLA）：角色 '{user.role}' 仅可读取本人提交的评估档案",
+                extra={"owner": detail.submitted_by},
             )
         return {"assessment": detail.model_dump(mode="json")}
 
@@ -700,6 +887,30 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         request: Request,
     ) -> dict[str, Any]:
         user = _require_user(request)
+        ctx = repo.get_remediation_context(remediation_id)
+        if ctx is None:
+            raise HTTPException(
+                status_code=404, detail={"message": f"整改记录 #{remediation_id} 不存在"}
+            )
+        existing_rem, owner_username = ctx
+        try:
+            validate_remediation_transition(
+                role=user.role,
+                actor_username=user.username,
+                submitted_by=owner_username,
+                new_status=req.status,
+                evidence=req.evidence,
+            )
+        except AuthorizationError as exc:
+            raise _deny_with_audit(
+                actor=user.username,
+                target_id=f"{existing_rem.assessment_id}:{existing_rem.rem_id}",
+                reason=str(exc),
+                extra={"role": user.role, "requested_status": req.status},
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+
         updated = repo.update_remediation_status(
             remediation_db_id=remediation_id,
             status=req.status,
@@ -714,8 +925,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     @app.get("/api/dashboard")
     async def get_dashboard(request: Request, as_of: date | None = None) -> dict[str, Any]:
-        _require_user(request)
-        summary = repo.get_dashboard_summary(as_of=as_of)
+        user = _require_perm(request, Permission.DASHBOARD_READ, "dashboard")
+        read_all = has_permission(user.role, Permission.ASSESSMENT_READ_ALL)
+        include_audit = has_permission(user.role, Permission.AUDIT_LOG_READ)
+        summary = repo.get_dashboard_summary(
+            as_of=as_of,
+            submitted_by=None if read_all else user.username,
+            include_audit_logs=include_audit,
+        )
         return summary.model_dump(mode="json")
 
     return app

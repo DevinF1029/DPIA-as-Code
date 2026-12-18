@@ -13,10 +13,14 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dpia_as_code.security import (
     GENESIS_AUDIT_HASH,
+    AES256GCMProvider,
     AuthTokenError,
     CipherError,
     FieldCipher,
     LoginRateLimiter,
+    Permission,
+    Role,
+    build_field_aad,
     compute_audit_hash,
     hash_password,
     issue_token,
@@ -60,6 +64,22 @@ class TestFieldCipher(unittest.TestCase):
 
     def test_sha256_json_is_canonical(self) -> None:
         self.assertEqual(sha256_json({"b": 2, "a": 1}), sha256_json({"a": 1, "b": 2}))
+
+    def test_v2_aes256_gcm_format_aad_and_provider(self) -> None:
+        key = Fernet.generate_key().decode("ascii")
+        cipher = FieldCipher(key)
+        self.assertEqual(cipher.algorithm_spec, "AES-256-GCM+HKDF-SHA256")
+        aad = build_field_aad("assessments", "ASSESS-1", "encrypted_spec", "sys-a")
+        token = cipher.encrypt_text("hello-gcm", aad=aad)
+        self.assertTrue(token.startswith(f"v2${cipher.active_kid}$"))
+        self.assertEqual(cipher.decrypt_text(token, aad=aad), "hello-gcm")
+        with self.assertRaises(CipherError):
+            cipher.decrypt_text(token, aad=build_field_aad("assessments", "ASSESS-2", "encrypted_spec", "sys-a"))
+        # Also test direct AES256GCMProvider deterministic kid & length validation
+        prov = AES256GCMProvider("ab" * 32)
+        self.assertEqual(len(prov.kid), 8)
+        with self.assertRaises(ValueError):
+            AES256GCMProvider(b"too-short")
 
 
 class TestAuthAndAuditChain(unittest.TestCase):
@@ -148,6 +168,19 @@ class TestAuthAndAuditChain(unittest.TestCase):
         limiter.record_failure("dpo", now=200.0)
         limiter.reset("dpo")
         self.assertFalse(limiter.is_blocked("dpo", now=201.0))
+
+    def test_token_version_claim_roundtrips(self) -> None:
+        tok = issue_token(
+            username="alice",
+            role=Role.AUDITOR.value,
+            display_name="Auditor",
+            secret="super-secret-for-unit-test",
+            ver=7,
+        )
+        payload = verify_token(tok, secret="super-secret-for-unit-test")
+        self.assertEqual(payload.ver, 7)
+        self.assertEqual(payload.role, "auditor")
+        self.assertEqual(Permission.AUDIT_LOG_READ.value, "audit_log:read")
 
 
 if __name__ == "__main__":

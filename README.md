@@ -39,7 +39,7 @@ flowchart TB
 * **法定红线零容忍 + 限时风险豁免（Risk Waiver）**：命中 `RL-01`..`RL-05` 强制 `BLOCK` 且严禁豁免；非红线高风险可走带**硬性到期日**的 `RiskWaiver`（High ≤ 90 天 / Critical ≤ 30 天），到期后自动恢复阻断。
 * **防“纸面洗绿”的透明成熟度折减**：`planned` 控制折减系数为 `0`（不降分），仅 `implemented`（降 1 档）与附带审计证据的 `verified` 控制可实质降低残余风险；固有风险达到 `CRITICAL` 时强制要求 `dpo_signoff.approved: true`。
 * **通用数据安全 GRC 为本 + 金融银保可插拔规则包**：内置独立行业规则包 [rules/cn_financial_nfra.yaml](rules/cn_financial_nfra.yaml)（对标《银行保险机构数据安全管理办法》金规〔2024〕24号与 JR/T 0197 `L1`–`L5` 五级分类，并参考保险业偿二代 SARMRA 外包风险管理实践），支持中国境内 `banking / insurance / fintech` 系统自动挂载、漏定级 `WARN` 提示与 `L5` 极敏数据 CCO/DPO 签批联动。
-* **面向非程序员的交互式 Web 工作台、加密归档与治理总览看板**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批，导出审计报告（Markdown / PDF）、整改台账（CSV）与 `dataflow.yaml`；登录后还可将评估快照以 **Fernet（AES-128-CBC + HMAC-SHA256，本地演示及轻量级保护）** 加密存入本地 SQLite（`data/dpia.db`），并在**治理总览看板**跟踪跨系统整改闭环、15 天内风险豁免到期预警及 **SHA-256 篡改可检测审计日志哈希链**（面向金融/CIIO 等保三级生产环境时，需将加密组件替换为国密 SM4 / AES-256-GCM 与企业 KMS/WORM 归档）。
+* **面向非程序员的交互式 Web 工作台、AES-256-GCM+AAD 加密归档与治理总览看板**：法务、DPO 与业务负责人可在浏览器中通过分步表单填报、切换控制成熟度做 What-if 模拟、在**动态 DPIA 评估表**中在线补全实质审查/整改排期/三方签批，导出审计报告（Markdown / PDF）、整改台账（CSV）与 `dataflow.yaml`；登录后还可将评估快照以 **HKDF-SHA256 + AES-256-GCM + 上下文 AAD**（绑定表/记录/列/`system_id`，支持 `DPIA_PREVIOUS_ENCRYPTION_KEYS` 与 `dpia rotate-keys` 轮换及 `v1` Fernet 兼容解密）加密存入本地 SQLite（`data/dpia.db`），并在 **IIA 三道防线最小权限 RBAC（`reporter` / `dpo` / `auditor`）+ 职责分离（SoD）** 护栏下于**治理总览看板**跟踪跨系统整改闭环、15 天内风险豁免到期预警及 **SHA-256 篡改可检测审计日志哈希链**（支持面向金融/CIIO 等保三级通过 `AEADProvider` 插件接口替换为 SM4/HSM/KMS 与外部 WORM 锚定）。
 
 ### 工程与技术架构概览
 
@@ -50,14 +50,14 @@ flowchart LR
     CLI["dpia CLI / CI Gate"] --> CORE["无状态核心引擎 (models -> rules_loader -> engines -> reporter)"]
     SPA["零构建 Web 前端 (Alpine.js + Mermaid)"] --> API["FastAPI 应用工厂 (web/api.py)"]
     API --> CORE
-    API --> AUTH["认证与篡改可检测审计链 (scrypt + HMAC Token + SHA-256 Chain)"]
-    API --> STORE["SQLite 混合仓储 (sqlite_repo.py + 本地轻量 Fernet 加密)"]
+    API --> AUTH["三道防线 RBAC/SoD 与会话吊销 (rbac.py + scrypt + token_version)"]
+    API --> STORE["SQLite 混合仓储 (sqlite_repo.py + AES-256-GCM + HKDF + AAD)"]
     CONF["配置与路径中心 (paths.py + config.py / DPIA_*)"] --> CLI
     CONF --> API
 ```
 
 * **无状态与有状态解耦**：`assess_dataflow()` 纯内存确定性执行，CI/CD 门禁零外部依赖；只有使用登录、归档、整改追踪与治理看板时才读写本地数据库与加密原语。
-* **双重密码学防线（本地工作台级安全边界）**：`security/crypto.py`（Fernet AES-128-CBC 静态字段加密与规范 SHA-256 摘要）+ `security/auth.py`（`scrypt` 口令散列、HMAC-SHA256 无状态会话与 SHA-256 **篡改可检测**哈希链；生产金融/CIIO 环境需替换为 SM4/AES-256-GCM、KMS 及外部 WORM 锚定）。
+* **纵深防御密码学与最小权限门禁（企业级单节点闭环）**：`security/crypto.py`（**HKDF-SHA256 + AES-256-GCM + 上下文 AAD** 静态加密、`kid` 密钥轮换与规范 SHA-256 摘要）+ `security/rbac.py`（IIA 三道防线 `reporter`/`dpo`/`auditor`、OWASP API1 BOLA 隔离与 SoD 闭环证据校验）+ `security/auth.py`（`scrypt` 口令散列、`token_version` 即时吊销、`AUTHZ_DENIED` 审计与 SHA-256 **篡改可检测**哈希链）。
 
 ### 界面预览与门禁效果
 
@@ -116,8 +116,9 @@ python -m uvicorn --app-dir src dpia_as_code.web.api:app --host 127.0.0.1 --port
   * 也可通过命令行安全创建更多账号（口令强制校验 ≥ 10 位且包含至少两类字符，以 `scrypt` 加盐散列存储，连续失败 5 次触发 5 分钟防爆破限流）：
     ```bash
     dpia create-user --username reporter --role reporter
+    dpia create-user --username auditor1 --role auditor
     ```
-* 所有存档均加密保存在本地 `data/dpia.db` 中（已被 `.gitignore` 忽略），首次未配置环境变量密钥时会自动生成并持久化至 `data/.local_secrets.json`。
+* 所有存档均采用 **AES-256-GCM + 上下文 AAD** 加密保存在本地 `data/dpia.db` 中（已被 `.gitignore` 忽略），首次未配置环境变量密钥时会自动生成并持久化至 `data/.local_secrets.json`。可通过 `DPIA_PREVIOUS_ENCRYPTION_KEYS` 配置退役旧密钥并运行 `dpia rotate-keys` 一键升级历史 `v1` Fernet / 旧 `kid` 密文。
 
 ### 环境变量与端口配置
 
@@ -129,7 +130,8 @@ python -m uvicorn --app-dir src dpia_as_code.web.api:app --host 127.0.0.1 --port
 | `DPIA_DB_PATH` | `data/dpia.db` | SQLite 数据库文件完整路径 |
 | `DPIA_RULES_DIR` | `rules/` | Policy-as-Code YAML 规则包目录 |
 | `DPIA_EXAMPLES_DIR` | `examples/` | 示例架构声明文件目录 |
-| `DPIA_ENCRYPTION_KEY` | 自动生成并存至 `.local_secrets.json` | 32 字节 URL-safe Base64 Fernet 字段加密密钥 |
+| `DPIA_ENCRYPTION_KEY` | 自动生成并存至 `.local_secrets.json` | 256-bit 主密钥（URL-safe Base64 或 64 位 Hex），经 HKDF-SHA256 派生 AES-256-GCM 密钥 |
+| `DPIA_PREVIOUS_ENCRYPTION_KEYS` | 空 | 可选逗号分隔历史旧密钥列表，支持 `v1` Fernet 及旧 `kid` 平滑轮换解密 |
 | `DPIA_AUTH_SECRET` | 自动生成并存至 `.local_secrets.json` | HMAC-SHA256 会话签名密钥 |
 | `DPIA_TOKEN_TTL_HOURS` | `24` | 登录会话令牌与 Cookie 有效时长（小时） |
 
@@ -261,7 +263,7 @@ DPIA-as-Code/
 │       ├── rules_loader.py                 # rules/*.yaml 强类型加载与跨文件完整性校验
 │       ├── schema_export.py                # Schema 导出脚本
 │       ├── reporter.py                     # 中文审计 Markdown、PR 评论摘要与 JSON 渲染器
-│       ├── cli.py                          # `dpia` CLI（validate / assess / serve）
+│       ├── cli.py                          # `dpia` CLI（validate / assess / diff / drift / serve / create-user / rotate-keys）
 │       ├── models/
 │       │   ├── __init__.py
 │       │   ├── enums.py                    # 法域、数据类别、分类分级、AI 风险与金融预留枚举
@@ -276,25 +278,29 @@ DPIA-as-Code/
 │       │   └── pipeline.py                 # 端到端评估编排入口 `assess_dataflow()`
 │       ├── security/
 │       │   ├── __init__.py
-│       │   ├── crypto.py                   # Fernet 应用层静态加密与 Canonical SHA-256 摘要
-│       │   └── auth.py                     # scrypt 口令散列、HMAC-SHA256 Token 与防篡改审计链
+│       │   ├── crypto.py                   # HKDF+AES-256-GCM+AAD 静态加密、kid 轮换与 Canonical SHA-256
+│       │   ├── rbac.py                     # 三道防线 RBAC 权限矩阵、BOLA 隔离与 SoD 闭环校验
+│       │   └── auth.py                     # scrypt 口令散列、token_version 吊销与篡改可检测审计链
 │       ├── storage/
 │       │   ├── __init__.py
-│       │   └── sqlite_repo.py              # SQLite 混合仓储、整改台账、审计链验真与看板聚合
+│       │   └── sqlite_repo.py              # SQLite 混合仓储、AAD 绑定落库、密钥轮换与看板聚合
 │       └── web/
 │           ├── __init__.py
-│           ├── api.py                      # FastAPI 应用工厂、REST API 与鉴权/存档接口
+│           ├── api.py                      # FastAPI 应用工厂、REST API、RBAC 守卫与账号管理接口
 │           └── static/
-│               ├── index.html              # 零构建交互式单页工作台与治理总览看板
-│               └── app.js                  # Alpine.js 状态管理、登录弹窗、存档回溯与看板逻辑
-├── tests/                                  # 全链路单元测试（54 项用例）
+│               ├── index.html              # 零构建工作台、治理看板、角色管理与改密弹窗
+│               └── app.js                  # Alpine.js 状态管理、角色权限控制与看板逻辑
+├── tests/                                  # 全链路单元测试与对抗安全回归（76 项用例）
 │   ├── test_models.py                      # 数据模型、Waiver 策略与 JSON Schema 校验测试
 │   ├── test_rules.py                       # Policy-as-Code 规则包加载与跨引用完整性测试
 │   ├── test_engines.py                     # 引擎端到端与边界场景测试
-│   ├── test_cli.py                         # CLI 命令与中文报告输出测试
+│   ├── test_diff.py                        # 语义级风险增量对比（dpia diff）测试
+│   ├── test_drift.py                       # OpenAPI / AST 代码反漂移（dpia drift）测试
+│   ├── test_cli.py                         # CLI 命令、服务绑定防护与密钥轮换测试
 │   ├── test_config.py                      # 配置中心、环境变量覆盖与本地密钥测试
-│   ├── test_security.py                    # Fernet 加密、scrypt 口令、HMAC 令牌与审计链测试
-│   ├── test_storage.py                     # SQLite 加密落盘、整改台账与审计篡改检测测试
+│   ├── test_security.py                    # AES-256-GCM+AAD、scrypt、HMAC 令牌与审计链测试
+│   ├── test_security_adversarial.py        # ATK-01..06b 对抗安全测试（剪贴篡改/BOLA/SoD/吊销）
+│   ├── test_storage.py                     # SQLite 加密落盘、平滑迁移与审计篡改检测测试
 │   └── test_web.py                         # FastAPI 评估、鉴权、存档与看板端到端测试
 └── topic/                                  # 项目立项背景与阶段工作日志
     ├── 主题.txt                            # 初始项目立项构想

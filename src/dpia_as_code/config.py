@@ -65,7 +65,13 @@ class AppConfig(BaseModel):
     rules_dir: Path = Field(description="Policy-as-Code rules directory (DPIA_RULES_DIR).")
     examples_dir: Path = Field(description="Example specifications directory (DPIA_EXAMPLES_DIR).")
     db_path: Path = Field(description="SQLite database file path (DPIA_DB_PATH).")
-    encryption_key: str = Field(description="Fernet key for field encryption (DPIA_ENCRYPTION_KEY).")
+    encryption_key: str = Field(
+        description="Primary 32-byte key for AES-256-GCM field encryption (DPIA_ENCRYPTION_KEY)."
+    )
+    previous_encryption_keys: tuple[str, ...] = Field(
+        default=(),
+        description="Optional retired encryption keys for zero-downtime key rotation (DPIA_PREVIOUS_ENCRYPTION_KEYS).",
+    )
     auth_secret: str = Field(description="HMAC secret for session tokens (DPIA_AUTH_SECRET).")
     token_ttl_hours: int = Field(
         default=24, ge=1, description="Session token lifetime in hours (DPIA_TOKEN_TTL_HOURS)."
@@ -96,6 +102,10 @@ def load_config(env: Mapping[str, str] | None = None) -> AppConfig:
     db_path = Path(raw_db) if raw_db else (data_dir / "dpia.db")
 
     encryption_key = source.get("DPIA_ENCRYPTION_KEY", "").strip()
+    raw_prev_keys = source.get("DPIA_PREVIOUS_ENCRYPTION_KEYS", "").strip()
+    previous_encryption_keys = tuple(
+        k.strip() for k in raw_prev_keys.split(",") if k.strip()
+    )
     auth_secret = source.get("DPIA_AUTH_SECRET", "").strip()
 
     if not encryption_key or not auth_secret:
@@ -112,6 +122,7 @@ def load_config(env: Mapping[str, str] | None = None) -> AppConfig:
         examples_dir=examples_dir,
         db_path=db_path,
         encryption_key=encryption_key,
+        previous_encryption_keys=previous_encryption_keys,
         auth_secret=auth_secret,
         token_ttl_hours=token_ttl_hours,
     )
