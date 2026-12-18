@@ -59,6 +59,18 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(parsed["system_id"], "corp-marketing-site")
         self.assertEqual(parsed["gate"]["status"], "pass")
 
+    def test_serve_blocks_non_loopback_bind_before_initial_user_setup(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            res = self.runner.invoke(
+                main,
+                ["serve", "--host", "0.0.0.0", "--port", "8000"],
+                env={"DPIA_DATA_DIR": tmp_dir},
+            )
+            self.assertEqual(res.exit_code, 2)
+            self.assertIn("SECURITY BLOCK", res.output)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ visually, run what-if simulations, and export audit reports.
 
 from __future__ import annotations
 
+import ipaddress
 from datetime import date
 from enum import StrEnum
 from functools import lru_cache
@@ -343,6 +344,24 @@ def _bundle_for(rules_dir: Path) -> RulePackBundle:
     return load_rule_bundle(rules_dir)
 
 
+def _is_loopback_client(host: str | None) -> bool:
+    """Return True only when the direct TCP peer is a local loopback address."""
+    if not host:
+        return False
+    cleaned = host.strip().lower()
+    if cleaned == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    return ip.is_loopback or (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip.ipv4_mapped is not None
+        and ip.ipv4_mapped.is_loopback
+    )
+
+
 def _format_errors(exc: ValidationError) -> list[str]:
     errors: list[str] = []
     for err in exc.errors():
@@ -530,7 +549,16 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # ------------------------------------------------------------------
 
     @app.post("/api/auth/setup")
-    async def auth_setup(req: SetupRequest) -> JSONResponse:
+    async def auth_setup(req: SetupRequest, request: Request) -> JSONResponse:
+        client_host = request.client.host if request.client else None
+        if not _is_loopback_client(client_host):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "message": "首次安全初始化仅允许从本机回环地址（127.0.0.1 / ::1）发起，"
+                    "请先在本机完成初始化或使用 dpia create-user 创建账号"
+                },
+            )
         if repo.user_count() > 0:
             raise HTTPException(
                 status_code=403,
@@ -559,7 +587,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             key=_SESSION_COOKIE,
             value=token,
             httponly=True,
-            samesite="lax",
+            samesite="strict",
             path="/",
             max_age=cfg.token_ttl_hours * 3600,
         )
@@ -595,7 +623,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             key=_SESSION_COOKIE,
             value=token,
             httponly=True,
-            samesite="lax",
+            samesite="strict",
             path="/",
             max_age=cfg.token_ttl_hours * 3600,
         )

@@ -179,7 +179,7 @@ flowchart LR
   * 登录校验通过后，服务端调用 `issue_token()` 生成紧凑令牌 `<payload_b64>.<sig_b64>`：
     * Payload 包含 `username`、`role`、`display_name` 与过期时间戳 `exp`（Base64URL 无填充编码）。
     * 签名段使用 `HMAC-SHA256(DPIA_AUTH_SECRET, payload_b64)`。
-  * 服务端不维护服务器内存 Session 表（保持 Web 进程无状态可横向拓展），通过 `HttpOnly; SameSite=Lax` Cookie（`dpia_session`）下发给浏览器，同时兼容 `Authorization: Bearer <token>` 供自动化客户端调用。
+  * 服务端不维护服务器内存 Session 表（保持 Web 进程无状态可横向拓展），通过 `HttpOnly; SameSite=Strict` Cookie（`dpia_session`）下发给浏览器，同时兼容 `Authorization: Bearer <token>` 供自动化客户端调用。
 * **篡改可检测审计日志哈希链（Tamper-Evident Audit Chain）**：
   * 每条审计记录写入时，在同一个数据库事务内读取上一条记录的 `entry_hash`（首条记录锚定至创世哈希 `GENESIS_AUDIT_HASH = "0" * 64`）。
   * 通过 `compute_audit_hash()` 对 `(prev_hash, actor, action, target_id, details_json, created_at)` 进行规范 JSON 序列化并计算 SHA-256，产出当前行 `entry_hash`。
@@ -269,7 +269,7 @@ erDiagram
 
 * **短生命周期连接上下文**：`_connect()` 每次操作打开独立连接（`timeout=10.0`），显式执行 `PRAGMA foreign_keys = ON`，成功提交、异常回滚并立即在 `finally` 中 `close()`。该模式天然兼容 FastAPI 异步/线程池工作线程，避免跨线程复用同一 `sqlite3.Connection` 对象或长期持有连接导致 Windows 文件句柄锁定。
 * **同事务原子落库**：`save_assessment()` 与 `update_remediation_status()` 均在**单个 SQLite 事务块**内同时完成业务记录写入与 `_append_audit_in_tx()` 哈希链审计追加，确保业务状态与审计轨迹严格一致，不会出现“业务成功但审计漏记”。
-* **零硬编码口令初始化（Zero Hardcoded Credentials）**：`SqliteRepository` 建表时不预置任何硬编码弱口令账号。首次启动当 `users` 表为空时，管理员可通过 Web 首次初始化端点（`POST /api/auth/setup`，一旦存在用户即永久返回 `403` 锁定）或命令行 `dpia create-user` 创建账号；强制校验口令复杂度（≥ 10 位、至少两类字符、拦截常见弱口令模式），以 `scrypt` 加盐散列落盘，并在登录接口启用连续 5 次失败的滑动窗口防爆破限流（HTTP `429`）。
+* **零硬编码口令初始化（Zero Hardcoded Credentials & 防抢注护栏）**：`SqliteRepository` 建表时不预置任何硬编码弱口令账号。首次启动当 `users` 表为空时，`dpia serve` 禁止绑定非回环地址（如 `0.0.0.0`），且 Web 首次初始化端点（`POST /api/auth/setup`）硬性限制仅接受直接来自 `127.0.0.1 / ::1` 回环地址的请求（一旦存在用户即永久返回 `403` 锁定），亦可由运维通过 `dpia create-user` 建号；强制校验口令复杂度（≥ 10 位、至少两类字符、拦截常见弱口令模式），以 `scrypt` 加盐散列落盘，并在登录接口启用连续 5 次失败的滑动窗口防爆破限流（HTTP `429`）。
 
 ---
 
@@ -298,7 +298,7 @@ sequenceDiagram
         User->>UI: 输入账号口令并提交
         UI->>API: POST /api/auth/login
         API->>Repo: verify_password(scrypt)
-        API-->>UI: Set-Cookie: dpia_session (HttpOnly, SameSite=Lax)
+        API-->>UI: Set-Cookie: dpia_session (HttpOnly, SameSite=Strict)
         UI->>UI: 自动重放 _pendingAction
     end
 
@@ -315,7 +315,7 @@ sequenceDiagram
 | **静态入口** | `GET /`、`GET /static/{filename}` | 公开 | 托管 SPA HTML/JS（含路径穿越防护） |
 | **元数据与示例** | `GET /api/meta`、`GET /api/examples/{id}` | 公开 | 返回中文枚举标签、25 项控制、5 项红线及内置示例 |
 | **无状态试算** | `POST /api/parse-yaml`、`POST /api/assess`、`POST /api/export-yaml` | 公开 | YAML 导入校验、实时评估与 What-if 模拟、YAML 导出 |
-| **身份认证** | `POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` | 公开 | 校验 `scrypt` 凭证并签发/清除 HMAC-SHA256 `HttpOnly` Cookie |
+| **身份认证** | `POST /api/auth/setup`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` | 公开（`setup` 仅限本机回环且首用户前可用） | 首次初始化 DPO、校验 `scrypt` 凭证（含 5 次失败限流）并签发/清除 `HttpOnly; SameSite=Strict` Cookie |
 | **加密存档** | `POST /api/assessments`、`GET /api/assessments`、`GET /api/assessments/{id}` | 需登录 | 加密保存快照并抽取整改项；列表检索摘要；解密回溯完整评估与审查表 |
 | **整改追踪** | `PATCH /api/remediations/{remediation_id}` | 需登录 | 更新整改状态（`Open` / `In Progress` / `Closed`）及证据并写入审计链 |
 | **治理看板** | `GET /api/dashboard` | 需登录 | 聚合归档统计、门禁分布、15 天内豁免到期预警、待整改台账与全量审计链验真结果 |
