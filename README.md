@@ -151,6 +151,12 @@ dpia assess examples/facial_recognition_kyc.yaml --format pr-comment --no-fail
 
 # 输出结构化 JSON 供下游 GRC 平台消费
 dpia assess examples/static_marketing_site.yaml --format json
+
+# 语义风险 Diff（对比两版架构的红线/跨境/LINDDUN 分值增量，--fail-on-regression 在回退时返回 Exit 1）
+dpia diff examples/static_marketing_site.yaml examples/facial_recognition_kyc.yaml --format md
+
+# 代码与 OpenAPI 架构漂移检测（抓取未在 dataflow.yaml 声明的敏感字段）
+dpia drift examples/static_marketing_site.yaml --scan-path examples/drift_demo --format md
 ```
 
 > 若未执行 `pip install -e .`，在 Windows PowerShell 中可通过 `$env:PYTHONPATH="src"; python -m dpia_as_code.cli ...`（macOS/Linux 为 `PYTHONPATH=src python -m dpia_as_code.cli ...`）直接调用。
@@ -177,7 +183,7 @@ python -m dpia_as_code.schema_export
 
 ### 在 GitHub 仓库中启用 PR 强制合并门禁（Branch Protection）
 
-仓库已内置 [dpia-gate.yml](.github/workflows/dpia-gate.yml)，会在 PR 时自动运行测试并贴出风险摘要评论。若需在合并前**硬性阻断**高风险 PR，请在仓库网页端进行一次配置：
+仓库已内置 [dpia-gate.yml](.github/workflows/dpia-gate.yml)，会在 PR 时**自动发现变更的 `*dataflow*.yaml` / `examples/*.yaml`**，联动执行 `validate + assess + dpia diff（相对 base 分支）+ dpia drift（代码/OpenAPI 漂移检测）`，并在 PR 评论区贴出聚合风险摘要。若需在合并前**硬性阻断**高风险 PR，请在仓库网页端进行一次配置：
 
 1. 进入 `Settings -> Branches -> Add branch protection rule`（或 Rulesets），填写目标分支 `main`；
 2. 勾选 **Require status checks to pass before merging**；

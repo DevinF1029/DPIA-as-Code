@@ -85,6 +85,12 @@ dpia assess examples/facial_recognition_kyc.yaml --format pr-comment --no-fail
 
 # Output structured JSON for downstream GRC platforms
 dpia assess examples/static_marketing_site.yaml --format json
+
+# Semantic architecture & risk diff (flags regressions with --fail-on-regression)
+dpia diff examples/static_marketing_site.yaml examples/facial_recognition_kyc.yaml --format md
+
+# Policy-Architecture Drift Guard (detects undeclared sensitive fields in OpenAPI / Python AST)
+dpia drift examples/static_marketing_site.yaml --scan-path examples/drift_demo --format md
 ```
 
 ### 3. Run Tests & Linting

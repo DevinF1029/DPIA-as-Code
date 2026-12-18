@@ -1,0 +1,31 @@
+openapi: "3.1.0"
+info:
+  title: Customer Onboarding & KYC API (v2 Draft)
+  version: "2.0.0"
+  description: Demo OpenAPI specification illustrating Policy-Architecture Drift when developers add sensitive fields without updating dataflow.yaml.
+paths:
+  /api/v2/kyc/verify:
+    post:
+      summary: Verify customer identity with liveness biometric vector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KycVerifyRequest"
+components:
+  schemas:
+    KycVerifyRequest:
+      type: object
+      required: [customer_name, id_card_no, face_embedding]
+      properties:
+        customer_name:
+          type: string
+        id_card_no:
+          type: string
+          description: National citizen ID card number
+        face_embedding:
+          type: array
+          items:
+            type: number
+          description: 512-dim facial recognition embedding vector

@@ -71,6 +71,54 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(res.exit_code, 2)
             self.assertIn("SECURITY BLOCK", res.output)
 
+    def test_diff_command_outputs_markdown_and_regression_exit_code(self) -> None:
+        ok_res = self.runner.invoke(
+            main, ["diff", self.site_path, self.site_path, "--fail-on-regression"]
+        )
+        self.assertEqual(ok_res.exit_code, 0, ok_res.output)
+        self.assertIn("语义 Diff 报告", ok_res.output)
+
+        reg_res = self.runner.invoke(
+            main,
+            ["diff", self.site_path, self.kyc_path, "--format", "pr-comment", "--fail-on-regression"],
+        )
+        self.assertEqual(reg_res.exit_code, 1)
+        self.assertIn("语义风险 Diff", reg_res.output)
+
+        json_res = self.runner.invoke(
+            main, ["diff", self.site_path, self.kyc_path, "--format", "json"]
+        )
+        self.assertEqual(json_res.exit_code, 0, json_res.output)
+        parsed = json.loads(json_res.output)
+        self.assertTrue(parsed["has_regression"])
+
+    def test_drift_command_detects_demo_openapi_drift_and_fails_on_flag(self) -> None:
+        demo_dir = str(ROOT / "examples" / "drift_demo")
+        res = self.runner.invoke(
+            main,
+            [
+                "drift",
+                self.site_path,
+                "--scan-path",
+                demo_dir,
+                "--format",
+                "md",
+                "--fail-on-drift",
+            ],
+        )
+        self.assertEqual(res.exit_code, 1)
+        self.assertIn("DRIFT DETECTED", res.output)
+        self.assertIn("face_embedding", res.output)
+
+        json_res = self.runner.invoke(
+            main,
+            ["drift", self.site_path, "--scan-path", demo_dir, "--format", "json"],
+        )
+        self.assertEqual(json_res.exit_code, 0, json_res.output)
+        parsed = json.loads(json_res.output)
+        self.assertTrue(parsed["has_drift"])
+        self.assertEqual(set(parsed["undeclared_categories"]), {"biometric", "government_id"})
+
 
 if __name__ == "__main__":
     unittest.main()

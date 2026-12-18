@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Semantic Risk Diff Engine (`dpia diff`)**: Added `models/diff.py`, `engines/diff_engine.py` (`diff_dataflows`), `reporter.py` Diff templates (`md`/`pr-comment`/`json`), and `dpia diff --fail-on-regression` CLI to surface structural changes, new red lines, newly triggered assessments, and per-finding LINDDUN score deltas between base and head specs.
+- **Policy-Architecture Drift Guard (`dpia drift`)**: Added `rules/drift_signatures.yaml`, `models/drift.py`, `engines/drift_detector.py` (`detect_drift`), `examples/drift_demo/openapi_kyc_v2.yaml`, and `dpia drift --fail-on-drift` CLI scanning OpenAPI/JSON Schema properties, Python AST model fields, and PR changed code paths against `dataflow.yaml`.
+- **Smart PR Auto-Discovery CI Gate**: Upgraded `.github/workflows/dpia-gate.yml` to automatically discover changed `*dataflow*.yaml` / `examples/*.yaml` files in PRs, run baseline `dpia diff`, execute `dpia drift`, and post an aggregated idempotent PR summary comment.
 - **Unified Runtime Config & Path Resolution**: Added `src/dpia_as_code/paths.py` (`get_repo_root`, `get_rules_dir`, `get_examples_dir`, `get_data_dir`, `get_web_static_dir`) and `src/dpia_as_code/config.py` (`AppConfig`, `load_config`) supporting `DPIA_*` environment overrides (`DPIA_HOST`, `DPIA_PORT`, `DPIA_DB_PATH`, `DPIA_ENCRYPTION_KEY`, `DPIA_AUTH_SECRET`, `DPIA_TOKEN_TTL_HOURS`) and git-ignored local dev secret bootstrapping (`data/.local_secrets.json`).
 - **Dual Security Modules (`src/dpia_as_code/security/`)**:
   - `crypto.py`: Application-layer authenticated encryption at rest (`FieldCipher` backed by `cryptography.fernet.Fernet`) and canonical JSON SHA-256 provenance digests (`sha256_json`).
